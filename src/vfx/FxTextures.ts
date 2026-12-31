@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { loadKtx2 } from '../rendering/loadKtx2';
 import type { GraphicsTierConfig } from '../config/GraphicsTier';
 
 export interface FxTextures {
@@ -29,7 +30,7 @@ export async function loadFxTextures(
   ktx2.detectSupport(renderer);
 
   const load = async (name: string, srgb = false) => {
-    const tex = await ktx2.loadAsync(`./assets/${tier.textureFolder}/${name}.ktx2`);
+    const tex = await loadKtx2(ktx2, `./assets/${tier.textureFolder}/${name}.ktx2`);
     tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.anisotropy = 4;
     return tex;

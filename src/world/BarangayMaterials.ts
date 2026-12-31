@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { loadKtx2 } from '../rendering/loadKtx2';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { GraphicsTierConfig } from '../config/GraphicsTier';
 import type { PyroLightPool } from '../rendering/PyroLightPool';
@@ -112,7 +113,7 @@ export async function loadBarangayMaterials(
   const loadedSets: Partial<Record<MaterialSetKey, THREE.MeshStandardMaterial>> = {};
 
   const loadTex = async (path: string, srgb: boolean, repeatX: number, repeatY: number) => {
-    const tex = await ktx2.loadAsync(path);
+    const tex = await loadKtx2(ktx2, path);
     tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;

@@ -1,4 +1,4 @@
-# Cloudflare Pages headers: cross-origin isolation + 1-year immutable asset caching
+# Cloudflare headers: cross-origin isolation + caching
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -8,27 +8,36 @@
   Cache-Control: public, max-age=0, must-revalidate
 
 /assets/*
-  Cache-Control: public, max-age=31536000, immutable
   Cross-Origin-Resource-Policy: same-origin
 
-/basis/*.wasm
+/basis/*
+  Cross-Origin-Resource-Policy: same-origin
+
+# Vite puts a content hash in these names, so a changed file always gets a new address.
+/assets/*.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*.css
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*.wasm
   Content-Type: application/wasm
   Cache-Control: public, max-age=31536000, immutable
-  Cross-Origin-Resource-Policy: same-origin
+
+# These keep the same name when they change, so never mark them immutable: browsers would keep an
+# old or broken copy for a year. They are reused for a day, then checked again in the background.
+/basis/*.wasm
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /basis/*.js
   Content-Type: text/javascript
-  Cache-Control: public, max-age=31536000, immutable
-  Cross-Origin-Resource-Policy: same-origin
-
-/*.wasm
-  Content-Type: application/wasm
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /*.ktx2
   Content-Type: image/ktx2
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /*.hdr
   Content-Type: image/vnd.radiance
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

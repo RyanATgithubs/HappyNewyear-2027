@@ -2,7 +2,7 @@
 
 A browser-native, realistic first-person WebGL2 game set at **11:55 PM on New Year's Eve (*Media Noche*)** inside a rain-dampened ~100m × 100m Filipino *barangay* and *eskinita* neighborhood.
 
-- **Zero Sign-In / Zero Backend:** 100% static browser game ready for **Cloudflare Pages** (`public/_headers` included) and **GitHub Pages** (`.github/workflows/deploy-pages.yml` included).
+- **Zero Sign-In / Zero Backend:** 100% static browser game. Cloudflare builds and publishes every push to `main` (caching rules are in `public/_headers`).
 - **6 Authentic Filipino Firecrackers (*Paputok* & *Pailaw*) + Off-Hand *Katol*:**
   1. **Kwitis (Sky Rocket)** — Launch from glass beer bottles (*bote*) or hand-launch high above tin roofs.
   2. **Baby Rocket & El Diablo** (`[R]` toggle) — Screaming bamboo whistlers that ricochet down alleys, plus quick-toss red *labintador* cylinders.
@@ -10,7 +10,7 @@ A browser-native, realistic first-person WebGL2 game set at **11:55 PM on New Ye
   4. **Sinturon ni Hudas (Judas's Belt)** — Drag across wet concrete or hang vertically for 44 rapid-fire jumping crackers and a 4× *Bawang* finale.
   5. **Bocaue Fountain** — Multi-stage conical shower of bouncing titanium and emerald/crimson sparks.
   6. **Luces (Sparklers)** (`[R]` cycles Gold / Red / Green) — Handheld wire sparkler with realistic mid-air branching iron sparks and `[RMB]` pinwheel spin.
-- **Procedural Moving Philippine Flora (`ProcThreeTree`):** *Saging* (`Banana`), *Niyog* (`Coconut Palm`), *Palmera* (`Golden Cane Palm`), *Mangga* (`Mango`), *Talisay* (`Indian Almond`), *Kawayan* (`Striped Bamboo`), *San Francisco* (`Croton`), *Gabi* (`Elephant Ear`), and wall-draped *Bogambilya* (`Bougainvillea`) reacting to explosion shockwaves!
+- **Procedural Moving Philippine Flora (`ProcThreeTree`):** *Saging* (`Banana`), *Niyog* (`Coconut Palm`), *Mangga* (`Mango`), *Talisay* (`Indian Almond`), *Kawayan* (`Striped Bamboo`), *Gabi* (`Elephant Ear`), and wall-draped *Bogambilya* (`Bougainvillea`) reacting to explosion shockwaves!
 
 ## Run Locally
 
