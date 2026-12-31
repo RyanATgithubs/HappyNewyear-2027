@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { FirstPersonController } from '../player/FirstPersonController';
-import { solveThrow, type DynamicPropEntry, type PhysicsWorld, type PropKind } from '../physics/PhysicsWorld';
+import type { DynamicPropEntry, PhysicsWorld, PropKind } from '../physics/PhysicsWorld';
+import { solveThrow } from '../physics/ThrowMath';
 import type { SpecificFirecrackerId } from '../ui/RadialWheelHud';
 import type { LoadingAndSettingsHud } from '../ui/LoadingAndSettingsHud';
 import type { PyroVfxManager } from '../vfx/PyroVfxManager';

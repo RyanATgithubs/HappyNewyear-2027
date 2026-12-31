@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { blastSpeed, CRACKER_DRAG, solveThrow } from '../src/physics/PhysicsWorld';
+import { blastSpeed, CRACKER_DRAG, solveThrow } from '../src/physics/ThrowMath';
 
 describe('Aimed throws', () => {
   it('lands on the target despite gravity and drag', () => {

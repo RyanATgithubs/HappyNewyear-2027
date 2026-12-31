@@ -89,8 +89,8 @@ export function createJalousieMaterial(shopCounter = false): THREE.ShaderMateria
 }
 
 /**
- * Fake volumetric light cone: additive shell with Fresnel edge fade, height falloff, soft
- * depth intersection and drifting humidity noise. Zero extra shadow cost.
+ * Volumetric lamp beam. The fragment shader walks the view ray through a cone of lit humid air and
+ * adds up the light, so the beam has no surface and no hard edge, even with the camera inside it.
  */
 export function createLightCone(
   apex: THREE.Vector3,
@@ -99,35 +99,31 @@ export function createLightCone(
   strength: number,
 ): { mesh: THREE.Mesh; material: THREE.ShaderMaterial } {
   const height = apex.y;
-  const geo = new THREE.CylinderGeometry(0.09, radius, height, 40, 1, true);
+  // Only a bounding volume. Its back faces are drawn, so it still covers the view from inside.
+  const geo = new THREE.CylinderGeometry(radius, radius, height, 20, 1);
   geo.translate(0, -height / 2, 0);
 
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side: THREE.BackSide,
     blending: THREE.AdditiveBlending,
     uniforms: {
       uColor: { value: color },
       uStrength: { value: strength },
-      uHeight: { value: height },
+      uApex: { value: apex.clone() },
+      uRadius: { value: radius },
       uTime: { value: 0 },
       uNoise: { value: 1 },
     },
     vertexShader: /* glsl */ `
       ${SOFT_VERTEX_PARS}
-      varying vec3 vNormalView;
-      varying vec3 vViewPos;
       varying vec3 vWorld;
-      varying float vDrop;
-      uniform float uHeight;
       void main() {
-        vDrop = -position.y / uHeight;
-        vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = mvPosition.xyz;
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        vec4 mvPosition = viewMatrix * world;
         vViewZ = -mvPosition.z;
-        vNormalView = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -135,12 +131,11 @@ export function createLightCone(
       ${SOFT_FRAGMENT_PARS}
       uniform vec3 uColor;
       uniform float uStrength;
+      uniform vec3 uApex;
+      uniform float uRadius;
       uniform float uTime;
       uniform float uNoise;
-      varying vec3 vNormalView;
-      varying vec3 vViewPos;
       varying vec3 vWorld;
-      varying float vDrop;
 
       float hash(vec3 p) { return fract(sin(dot(p, vec3(17.1, 113.5, 41.7))) * 43758.5453); }
       float noise(vec3 p) {
@@ -153,17 +148,52 @@ export function createLightCone(
           u.z);
       }
 
+      // Light scattered at a point: soft across the beam, fading with distance from the bulb.
+      float beam(vec3 p) {
+        vec3 q = p - uApex;
+        float drop = -q.y / uApex.y;
+        if (drop <= 0.0 || drop >= 1.0) return 0.0;
+        float across = length(q.xz) / mix(0.12, uRadius, drop);
+        float core = max(0.0, 1.0 - across * across);
+        return core * core * smoothstep(0.0, 0.06, drop) * pow(1.0 - drop, 1.3) / (0.35 + drop * 1.6);
+      }
+
       void main() {
-        float facing = abs(dot(normalize(vNormalView), normalize(-vViewPos)));
-        float alpha = pow(facing, 2.6) * pow(1.0 - clamp(vDrop, 0.0, 1.0), 1.1);
-        alpha *= smoothstep(0.0, 0.08, vDrop);
-        if (uNoise > 0.5) {
-          vec3 q = vWorld * 1.3 + vec3(uTime * 0.12, -uTime * 0.07, uTime * 0.05);
-          alpha *= 0.55 + 0.9 * (noise(q) * 0.65 + noise(q * 2.6) * 0.35);
+        vec3 toFragment = vWorld - cameraPosition;
+        float exitDist = length(toFragment);
+        vec3 dir = toFragment / exitDist;
+
+        // Enter the bounding cylinder where the ray first crosses it, or at the eye when inside.
+        vec2 o = cameraPosition.xz - uApex.xz;
+        float a = max(dot(dir.xz, dir.xz), 1e-6);
+        float b = dot(o, dir.xz);
+        float disc = max(0.0, b * b - a * (dot(o, o) - uRadius * uRadius));
+        float enterDist = max(0.0, (-b - sqrt(disc)) / a);
+
+        // Stop at the first solid thing in the way.
+        if (uSoftOn > 0.5) {
+          float d = texture2D(uSceneDepth, gl_FragCoord.xy / uSceneRes).r;
+          float sceneZ = (uCamNear * uCamFar) / (uCamFar - d * (uCamFar - uCamNear));
+          exitDist = min(exitDist, sceneZ * exitDist / max(vViewZ, 0.001));
         }
-        // Fade where the camera is inside the shell, and where it meets geometry.
-        alpha *= smoothstep(0.2, 2.0, vViewZ) * softFade(0.7);
-        gl_FragColor = vec4(uColor * alpha * uStrength, 1.0);
+        float span = exitDist - enterDist;
+        if (span <= 0.0) discard;
+
+        const int STEPS = 14;
+        float stepLen = span / float(STEPS);
+        // A different start per pixel turns banding into grain too fine to see.
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float light = 0.0;
+        for (int i = 0; i < STEPS; i++) {
+          light += beam(cameraPosition + dir * (enterDist + (float(i) + jitter) * stepLen));
+        }
+        light *= stepLen;
+
+        if (uNoise > 0.5) {
+          vec3 q = (cameraPosition + dir * (enterDist + span * 0.5)) * 0.9 + vec3(uTime * 0.12, -uTime * 0.07, uTime * 0.05);
+          light *= 0.7 + 0.6 * noise(q);
+        }
+        gl_FragColor = vec4(uColor * light * uStrength, 1.0);
       }
     `,
   });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SOIL_BEDS } from './PlantingPlan';
 
 /** World-space rain puddle mask, shared by the street and the court paint so they line up. */
 export const PUDDLE_GLSL = /* glsl */ `
@@ -33,14 +34,20 @@ const OUTER_LAMP_GLSL = /* glsl */ `
   vec3 outerLampLight(vec3 wp, vec3 n) {
     float ax = abs(wp.x);
     if (ax < ${glslFloat(OUTER_LAMPS.firstX - 14)}) return vec3(0.0);
-    float k = clamp(floor((ax - ${glslFloat(OUTER_LAMPS.firstX)}) / ${glslFloat(OUTER_LAMPS.spacing)} + 0.5), 0.0, ${glslFloat(OUTER_LAMPS.count - 1)});
-    float lampZ = mod(k, 2.0) < 0.5 ? ${glslFloat(OUTER_LAMPS.northZ)} : ${glslFloat(OUTER_LAMPS.southZ)};
-    vec3 lamp = vec3(sign(wp.x) * (${glslFloat(OUTER_LAMPS.firstX)} + k * ${glslFloat(OUTER_LAMPS.spacing)}), ${glslFloat(OUTER_LAMPS.height)}, lampZ);
-    vec3 toLamp = lamp - wp;
-    float d2 = dot(toLamp, toLamp);
-    float window = max(0.0, 1.0 - d2 / 256.0);
-    float nl = max(dot(n, toLamp / sqrt(d2)), 0.0);
-    return vec3(1.0, 0.62, 0.27) * (9.0 * nl * window * window / (1.0 + d2 * 0.22));
+    // The two lamps either side of this point, so their pools blend instead of switching.
+    float slot = (ax - ${glslFloat(OUTER_LAMPS.firstX)}) / ${glslFloat(OUTER_LAMPS.spacing)};
+    float sum = 0.0;
+    for (int i = 0; i < 2; i++) {
+      float k = floor(slot) + float(i);
+      if (k < 0.0 || k > ${glslFloat(OUTER_LAMPS.count - 1)}) continue;
+      float lampZ = mod(k, 2.0) < 0.5 ? ${glslFloat(OUTER_LAMPS.northZ)} : ${glslFloat(OUTER_LAMPS.southZ)};
+      vec3 lamp = vec3(sign(wp.x) * (${glslFloat(OUTER_LAMPS.firstX)} + k * ${glslFloat(OUTER_LAMPS.spacing)}), ${glslFloat(OUTER_LAMPS.height)}, lampZ);
+      vec3 toLamp = lamp - wp;
+      float d2 = dot(toLamp, toLamp);
+      float window = max(0.0, 1.0 - d2 / 256.0);
+      sum += max(dot(n, toLamp / sqrt(d2)), 0.0) * window * window / (1.0 + d2 * 0.22);
+    }
+    return vec3(1.0, 0.62, 0.27) * (9.0 * sum);
   }
 `;
 
@@ -56,7 +63,15 @@ const GROUND_PARS = /* glsl */ `
     vec2 d = abs(p - vec2(0.0, 5.4)) - vec2(30.0, 24.2);
     float block = -max(d.x, d.y);
     float lane = 3.9 - abs(p.y - 1.1);
-    return smoothstep(-0.3, 0.3, max(block, lane) + ragged);
+    float paved = smoothstep(-0.3, 0.3, max(block, lane) + ragged);
+    // Planting beds cut into the paving, with only a slightly uneven edge beside their curbs.
+    float bed = -100.0;
+    ${SOIL_BEDS.map((b) => {
+      const c = `vec2(${glslFloat((b.minX + b.maxX) / 2)}, ${glslFloat((b.minZ + b.maxZ) / 2)})`;
+      const h = `vec2(${glslFloat((b.maxX - b.minX) / 2)}, ${glslFloat((b.maxZ - b.minZ) / 2)})`;
+      return `d = abs(p - ${c}) - ${h}; bed = max(bed, -max(d.x, d.y));`;
+    }).join('\n    ')}
+    return min(paved, 1.0 - smoothstep(-0.1, 0.1, bed + ragged * 0.14));
   }
 `;
 

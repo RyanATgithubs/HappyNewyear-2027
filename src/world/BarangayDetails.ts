@@ -108,6 +108,20 @@ export function buildBarangayDetails(
     concrete.add(x, 0.07, 11.9, 0.28, 0.14, 12.4);
   }
 
+  // Low curbs that hold the soil of the court beds and the estero bank.
+  const curbs: Array<[number, number, number, number]> = [
+    // x, z, size x, size z
+    [-7.5, -10.4, 0.16, 13.2],
+    [7.5, -10.4, 0.16, 13.2],
+    [-8.65, -3.86, 2.3, 0.16],
+    [8.65, -3.86, 2.3, 0.16],
+    [0, -16.98, 14.9, 0.16],
+  ];
+  for (const [x, z, sx, sz] of curbs) {
+    concrete.add(x, 0.05, z, sx, 0.16, sz);
+    physics.addStaticBox(new THREE.Vector3(x, 0.05, z), new THREE.Vector3(sx / 2, 0.08, sz / 2));
+  }
+
   houses.forEach((h, index) => {
     const cos = Math.cos(h.rotY);
     const sin = Math.sin(h.rotY);

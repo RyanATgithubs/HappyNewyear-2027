@@ -11,6 +11,7 @@ import type { GraphicsTierConfig } from '../config/GraphicsTier';
 import type { PyroLightPool } from '../rendering/PyroLightPool';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { VineWallTarget } from './BarangayBuilder';
+import { HERO_BANANAS, PLANTINGS, POT_HEIGHT } from './PlantingPlan';
 
 interface ActiveBlastGust {
   x: number;
@@ -78,6 +79,7 @@ export class BarangayFlora {
     wind: { update(s: number, str?: number, opts?: { fields?: WindFieldTuple[] }): void; dispose(): void };
   }> = [];
 
+  private pots: THREE.InstancedMesh | null = null;
   private grassTiles: Array<THREE.Group & { updateWind(s: number, str?: number): void; dispose(): void }> = [];
   private activeGusts: ActiveBlastGust[] = [];
 
@@ -122,58 +124,19 @@ export class BarangayFlora {
       );
     }
 
-    // 2. Hand-curated placements around the 100m × 100m barangay (estero bank, yards, corners, planters)
-    const rawPlacements: Array<[number, number, number, number, number]> = [
-      // [modelIdx, x, z, yaw, scale]
-      // Model 0: Banana clumps (vacant pockets & alley corners)
-      [0, -21.5, -1.8, 0.5, 1.0],
-      [0, 20.8, -2.2, 2.1, 1.08],
-      [0, -8.5, 19.8, 1.4, 0.95],
-      [0, 14.8, 21.0, 3.8, 1.05],
-      // Model 1: Tall Coconut Palms overhanging estero canal & skyline roofs!
-      [1, -18.0, -20.2, 0.8, 1.05],
-      [1, -4.5, -20.4, 2.4, 1.12],
-      [1, 9.2, -20.1, 1.7, 1.0],
-      [1, 22.5, -19.8, 4.1, 1.08],
-      [1, -24.0, -32.0, 1.1, 1.15],
-      [1, 12.0, -32.5, 3.3, 1.1],
-      // Model 2: Potted/gated Golden Cane Palms outside houses
-      [2, -9.2, -3.2, 0.4, 0.85],
-      [2, 9.2, -3.2, 1.9, 0.88],
-      [2, 6.8, 5.1, 2.7, 0.82],
-      [2, -4.2, 5.6, 0.9, 0.85],
-      // Model 3: Large shady Mango Trees behind court & across estero
-      [3, -8.4, -18.6, 0.6, 0.95],
-      [3, 24.5, 1.8, 2.2, 0.92],
-      [3, -6.0, -32.0, 1.5, 1.05],
-      // Model 4: Tiered Talisay (Indian Almond) along estero promenade
-      [4, 8.4, -18.8, 1.3, 0.85],
-      [4, -24.5, 12.5, 2.9, 0.9],
-      // Model 5: Striped Bamboo clump by canal bridge corner
-      [5, -23.0, -18.8, 0.7, 0.88],
-      [5, 23.0, -18.5, 2.5, 0.85],
-      // Model 6: Colorful San Francisco (Croton) shrubs by doorways & sari-sari store
-      [6, 12.5, 5.1, 0.5, 1.0],
-      [6, -9.5, 4.9, 2.1, 1.05],
-      [6, 3.1, 6.2, 1.2, 0.95],
-      [6, -3.9, 13.4, 3.5, 1.0],
-      // Model 7: Gabi / Elephant Ear along damp estero edge & gutters
-      [7, -13.2, -20.6, 0.4, 1.0],
-      [7, 2.2, -20.6, 2.0, 1.1],
-      [7, 15.8, -20.5, 3.1, 0.95],
-    ];
-
-    const instances: ForestInstancePlacement[] = rawPlacements.map(([model, x, z, yaw, sc], idx) => ({
-      model,
-      x,
-      y: z < -30 ? -0.1 : 0,
-      z,
-      yaw,
-      width: sc,
-      height: sc * (0.96 + (idx % 3) * 0.04),
-      depth: sc,
+    // 2. Hand-curated placements: in soil beds, or in pots where the ground is paved
+    const instances: ForestInstancePlacement[] = PLANTINGS.map((p, idx) => ({
+      model: p.model,
+      x: p.x,
+      y: p.potOn !== undefined ? p.potOn + POT_HEIGHT - 0.05 : p.z < -30 ? 0.15 : 0,
+      z: p.z,
+      yaw: p.yaw,
+      width: p.scale,
+      height: p.scale * (0.96 + (idx % 3) * 0.04),
+      depth: p.scale,
       tint: [0.96 + (idx % 2) * 0.04, 1.0, 0.95 + (idx % 3) * 0.025],
     }));
+    this.buildPots(scene, pyroLights, physics);
 
     this.stand = TreeGen.assembleForest(
       {
@@ -210,10 +173,7 @@ export class BarangayFlora {
       profile: 'game',
     });
 
-    this.heroBananaPositions = [
-      new THREE.Vector3(-8.2, 0, -9.8),
-      new THREE.Vector3(8.3, 0, -10.2),
-    ];
+    this.heroBananaPositions = HERO_BANANAS.map(([x, z]) => new THREE.Vector3(x, 0, z));
     const heroMats = this.heroBananaPositions.map((pos, idx) =>
       new THREE.Matrix4()
         .makeRotationY(idx * 2.1 + 0.6)
@@ -410,6 +370,42 @@ export class BarangayFlora {
     }
   }
 
+  /** Clay pots for the plants that stand on paving. */
+  private buildPots(scene: THREE.Scene, pyroLights: PyroLightPool, physics: PhysicsWorld): void {
+    const h = POT_HEIGHT;
+    const profile = [
+      [0, 0], [0.2, 0], [0.29, h * 0.8], [0.33, h * 0.8], [0.34, h], [0.29, h], [0.28, h - 0.05], [0, h - 0.05],
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    const potted = PLANTINGS.filter((p) => p.potOn !== undefined);
+    const material = new THREE.MeshStandardMaterial({ color: 0x8f4c30, roughness: 0.88 });
+    material.onBeforeCompile = (shader) => {
+      // Dark soil fills the pot; the clay is stained by damp from below.
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vPot;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPot = position;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vPot;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float soil = step(length(vPot.xz), 0.281) * step(${(h - 0.06).toFixed(3)}, vPot.y);
+          diffuseColor.rgb *= 0.65 + 0.35 * smoothstep(0.0, 0.25, vPot.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.02, 0.013), soil);`,
+        );
+    };
+    pyroLights.injectMaterial(material, 'pot');
+    const pots = new THREE.InstancedMesh(new THREE.LatheGeometry(profile, 20), material, potted.length);
+    potted.forEach((p, i) => {
+      pots.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, p.potOn!, p.z));
+      physics.addStaticCylinder(new THREE.Vector3(p.x, p.potOn! + h / 2, p.z), h / 2, 0.33);
+    });
+    pots.castShadow = true;
+    pots.receiveShadow = true;
+    pots.computeBoundingSphere();
+    scene.add(pots);
+    this.pots = pots;
+  }
+
   private injectPyroIntoHierarchy(
     obj: THREE.Object3D,
     pyroLights: PyroLightPool,
@@ -430,6 +426,11 @@ export class BarangayFlora {
   }
 
   public dispose(): void {
+    if (this.pots) {
+      this.pots.geometry.dispose();
+      (this.pots.material as THREE.Material).dispose();
+      this.pots.dispose();
+    }
     this.stand?.dispose();
     this.heroBananaBatch?.dispose();
     this.heroBananaRig?.dispose();
