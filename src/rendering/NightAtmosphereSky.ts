@@ -203,8 +203,9 @@ export function createNightAtmosphereSky(moonDir: THREE.Vector3): {
       // Dynamic firework sky flash & fog band
       uFlashColor: { value: new THREE.Color(0, 0, 0) },
       uFogBandColor: { value: new THREE.Color().setRGB(0.06, 0.12, 0.14, THREE.SRGBColorSpace) },
-      uFogBandAmount: { value: 0.28 },
-      uFogBandHeight: { value: 0.07 },
+      uFogBandAmount: { value: 1.0 },
+      uFogBandHeight: { value: 0.2 },
+      uCityGlow: { value: new THREE.Color(0.075, 0.036, 0.016) },
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -246,6 +247,7 @@ export function createNightAtmosphereSky(moonDir: THREE.Vector3): {
       uniform vec3 uFogBandColor;
       uniform float uFogBandAmount;
       uniform float uFogBandHeight;
+      uniform vec3 uCityGlow;
       uniform float uTime;
 
       varying vec3 vWorldDir;
@@ -347,7 +349,7 @@ export function createNightAtmosphereSky(moonDir: THREE.Vector3): {
         }
 
         vec3 halo = uMoonColor * (uMoonHalo * exp(clamp((towards - 1.0) * 600.0, -80.0, 0.0)));
-        float open = 1.0 - (1.0 - smoothstep(0.0, max(uFogBandHeight, 0.001), max(dir.y, 0.0))) * uFogBandAmount;
+        float open = smoothstep(0.0, 0.07, max(dir.y, 0.0));
 
         moonAdded = (moonCol * moonCover + halo) * open;
         // Dark side of the moon still occludes background stars!
@@ -360,7 +362,13 @@ export function createNightAtmosphereSky(moonDir: THREE.Vector3): {
         vec3 stars = evaluateStars3D(dir);
 
         // Fog band blend along low horizon so far buildings & street fog melt seamlessly into the sky
+        // At and below the horizon the sky is exactly the fog colour, so the ground has no visible end.
         float bandT = (1.0 - smoothstep(0.0, max(uFogBandHeight, 0.001), max(0.0, dir.y))) * uFogBandAmount;
+
+        // Sodium street light scattered in the humid air over the neighbouring districts.
+        float azimuth = atan(dir.z, dir.x);
+        float districts = 0.6 + 0.25 * sin(azimuth * 2.0 + 0.8) + 0.15 * sin(azimuth * 5.0 + 2.1);
+        sky += uCityGlow * districts * exp(-max(dir.y, 0.0) * 6.5);
         vec3 paintedSky = mix(sky + stars, uFogBandColor, bandT);
 
         vec3 moonAdded;
@@ -371,7 +379,8 @@ export function createNightAtmosphereSky(moonDir: THREE.Vector3): {
 
         // Add live pyrotechnic sky scatter when Kwitis / Bawang / Fountains fire
         float lowHaze = smoothstep(0.65, 0.0, max(0.0, dir.y));
-        col += uFlashColor * (0.28 + 0.72 * lowHaze);
+        // The fog band already carries its own share of the flash, so only the clear sky adds more.
+        col += uFlashColor * (0.03 + 0.19 * lowHaze) * (1.0 - bandT);
 
         gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(64.0)), 1.0);
       }
@@ -380,5 +389,6 @@ export function createNightAtmosphereSky(moonDir: THREE.Vector3): {
 
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(215, 32, 20), material);
   mesh.frustumCulled = false;
+  mesh.renderOrder = -10;
   return { mesh, material, moonTexture: moonTex };
 }

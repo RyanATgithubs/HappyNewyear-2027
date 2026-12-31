@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
-import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GraphicsTierConfig } from '../config/GraphicsTier';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -10,7 +9,7 @@ import type { PyroLightPool } from '../rendering/PyroLightPool';
 import { buildBarangayDetails } from './BarangayDetails';
 import { createJalousieMaterial, createLightCone } from './NightLightShaders';
 import { PUDDLE_GLSL } from './SurfaceShaders';
-import { PARTICLE_LAYER } from '../rendering/SoftDepth';
+import { buildOutskirts, outerLampPositions, planOuterHouses, type HaloSpot } from './BarangayOutskirts';
 
 export interface VineWallTarget {
   mesh: THREE.Mesh;
@@ -38,6 +37,15 @@ const HOUSE_PASTELS = [
   0xc8c5bc, // raw palitada off-white
 ];
 
+const STORE_HOUSE_X = 10.2;
+
+type WallStyle = 'plaster' | 'chb' | 'wood' | 'yero';
+
+// Weathered paint and bare-timber tints for plywood upper floors.
+const WOOD_TINTS = [0xa39684, 0x7f9488, 0x8b9ba6, 0x94826e, 0xb5aa94];
+// Bare galvanised, dulled, red-oxide and green-painted roofing.
+const ROOF_TINTS = [0xb9bcbc, 0x9a9c9b, 0xa87465, 0x7f9484, 0xa9a196];
+
 /**
  * Constructs the 100m × 100m Filipino Barangay / Eskinita New Year's Eve environment:
  * - Zero invisible walls: bounded naturally by the North Estero canal parapet, East Barangay gate,
@@ -60,65 +68,14 @@ export function buildBarangayEnvironment(
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
 
-  // 1. Ground Street Pavement (Asphalt + Wet Puddle Reflections) & Estero Mud Skirt (100m × 100m)
-  const streetGeo = new THREE.BoxGeometry(64, 0.4, 52);
-  // Copy uv -> uv1 so aoMap works cleanly
-  streetGeo.setAttribute('uv1', streetGeo.attributes.uv);
-  const streetMesh = new THREE.Mesh(streetGeo, mats.asphaltWet);
-  streetMesh.position.set(0, -0.2, 4);
-  streetMesh.receiveShadow = true;
-  root.add(streetMesh);
+  // 1. Street collider. The visible ground, canal and distant town come from buildOutskirts().
   physics.addStaticBox(new THREE.Vector3(0, -0.2, 4), new THREE.Vector3(32, 0.2, 26), 0, 0.85, 0.3);
 
-  // Outer mud / soil bank & across-estero ground out to 100m × 100m
-  const southSkirt = new THREE.Mesh(new THREE.PlaneGeometry(108, 36), mats.mud);
-  southSkirt.rotation.x = -Math.PI / 2;
-  southSkirt.position.set(0, -0.02, 44);
-  root.add(southSkirt);
+  // Glows for every bulb, lantern and beacon, drawn together at the end.
+  const halos: HaloSpot[] = [];
+  const SODIUM = new THREE.Color(1.0, 0.6, 0.26);
 
-  const northFarBank = new THREE.Mesh(new THREE.BoxGeometry(108, 1.8, 22), mats.mud);
-  northFarBank.position.set(0, -0.7, -41);
-  root.add(northFarBank);
-
-  // 2. North Perimeter: 7m-wide Oily Estero Canal (z = -22 to -30) + Concrete Parapet Railing
-  if (tier.enableEsteroReflection) {
-    const canalReflector = new Reflector(new THREE.PlaneGeometry(104, 9.5), {
-      clipBias: 0.003,
-      textureWidth: Math.floor(window.innerWidth * 0.5),
-      textureHeight: Math.floor(window.innerHeight * 0.5),
-      color: 0x26303d,
-    });
-    // Sparks, smoke and fireballs live on their own layer; keep them in the canal reflection.
-    const mirror = canalReflector as Reflector & { getReflectionCamera(source: THREE.Camera): THREE.Camera };
-    const renderMirror = canalReflector.onBeforeRender;
-    canalReflector.onBeforeRender = function (...args) {
-      const reflection = mirror.getReflectionCamera(args[2]);
-      reflection.layers.enable(PARTICLE_LAYER);
-      reflection.userData.isMainView = false; // clone() copied the main camera's flag
-      renderMirror.apply(this, args);
-    };
-    canalReflector.rotation.x = -Math.PI / 2;
-    canalReflector.position.set(0, -1.15, -26.2);
-    root.add(canalReflector);
-  } else {
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x0b1118,
-      roughness: 0.07,
-      metalness: 0.2,
-    });
-    const waterPlane = new THREE.Mesh(new THREE.PlaneGeometry(104, 9.5), waterMat);
-    waterPlane.rotation.x = -Math.PI / 2;
-    waterPlane.position.set(0, -1.15, -26.2);
-    root.add(waterPlane);
-  }
-
-  // Estero concrete seawall & waist-high parapet (blocks player naturally at z = -21.5 without jumping over)
-  const parapetGeo = new THREE.BoxGeometry(62, 1.35, 0.36);
-  const parapetMesh = new THREE.Mesh(parapetGeo, mats.concreteCurb);
-  parapetMesh.position.set(0, 0.675, -21.6);
-  parapetMesh.castShadow = true;
-  parapetMesh.receiveShadow = true;
-  root.add(parapetMesh);
+  // 2. North perimeter: the waist-high estero parapet stops the player at z = -21.5.
   // Taller collider (1.45m half-height = 2.9m) prevents hopping into the canal while keeping open sky view!
   physics.addStaticBox(new THREE.Vector3(0, 1.3, -21.6), new THREE.Vector3(31, 1.3, 0.25));
 
@@ -233,7 +190,7 @@ export function buildBarangayEnvironment(
     // Narrow 2.2m West Eskinita at x = -5.5; Central Island block at x = 0.5!
     { x: -0.6, z: 9.2, w: 6.4, d: 6.8, floors: 2, rotY: 0.01, style: 'plaster', tint: HOUSE_PASTELS[2], collidable: true },
     // Hero Sari-Sari Store Building at (x = 10.2, z = 8.4) — leaves 2.4m Central Eskinita at x = 4.9!
-    { x: 10.2, z: 8.4, w: 6.6, d: 6.2, floors: 2, rotY: 0, style: 'plaster', tint: HOUSE_PASTELS[1], collidable: true },
+    { x: STORE_HOUSE_X, z: 8.4, w: 6.6, d: 6.2, floors: 2, rotY: 0, style: 'plaster', tint: HOUSE_PASTELS[1], collidable: true },
     { x: 19.2, z: 8.4, w: 7.2, d: 6.4, floors: 3, rotY: 0.02, style: 'chb', tint: 0xffffff, collidable: true },
     { x: 26.5, z: 8.5, w: 5.8, d: 8.0, floors: 2, rotY: 0, style: 'plaster', tint: HOUSE_PASTELS[5], collidable: true },
 
@@ -261,125 +218,155 @@ export function buildBarangayEnvironment(
     { x: 33, z: -35.5, w: 7.5, d: 6.5, floors: 3, rotY: 0, style: 'plaster', tint: HOUSE_PASTELS[2], collidable: false },
   ];
 
-  // Instance buffers for modular walls, upper cantilevered floors, yero roofs, roof tires, and warm glowing windows
+  // Every wall and roof is a unit box, instanced per material. Outer houses get their own meshes
+  // because they are too far away to cast useful shadows.
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   unitBox.setAttribute('uv1', unitBox.attributes.uv);
-
-  const plasterWalls = new THREE.InstancedMesh(unitBox, mats.plaster, houses.length);
-  const chbWalls = new THREE.InstancedMesh(unitBox, mats.chb, houses.length);
-  const upperWoodExtensions = new THREE.InstancedMesh(unitBox, mats.wood, houses.length);
-  const yeroRoofs = new THREE.InstancedMesh(unitBox, mats.yero, houses.length * 2);
 
   const tireGeo = new THREE.TorusGeometry(0.32, 0.11, 10, 20);
   // Repeat the tread around the circumference.
   const tireUv = tireGeo.attributes.uv;
   for (let i = 0; i < tireUv.count; i++) tireUv.setXY(i, tireUv.getX(i) * 6, tireUv.getY(i) * 2);
   tireGeo.rotateX(Math.PI / 2);
-  const roofTires = new THREE.InstancedMesh(tireGeo, mats.rubberTire, houses.length * 2);
 
-  const winMat = createJalousieMaterial();
-  const glowingWindows = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.95, 0.85), winMat, houses.length * 2);
+  interface Bucket {
+    matrices: THREE.Matrix4[];
+    colors: number[];
+  }
+  const newBuckets = (): Record<WallStyle, Bucket> => ({
+    plaster: { matrices: [], colors: [] },
+    chb: { matrices: [], colors: [] },
+    wood: { matrices: [], colors: [] },
+    yero: { matrices: [], colors: [] },
+  });
+  const nearWalls = newBuckets();
+  const farWalls = newBuckets();
+  const windowMatrices: THREE.Matrix4[] = [];
+  const tireMatrices: THREE.Matrix4[] = [];
 
-  let pIdx = 0;
-  let cIdx = 0;
-  let uIdx = 0;
-  let rIdx = 0;
-  let tIdx = 0;
-  let wIdx = 0;
+  const styleTint = (style: WallStyle, index: number): number =>
+    style === 'plaster'
+      ? HOUSE_PASTELS[(index * 5 + 2) % HOUSE_PASTELS.length]
+      : style === 'chb'
+        ? 0xc9c6bf
+        : style === 'wood'
+          ? WOOD_TINTS[index % WOOD_TINTS.length]
+          : ROOF_TINTS[index % ROOF_TINTS.length];
+  const upperStyles: WallStyle[] = ['wood', 'plaster', 'chb', 'wood', 'plaster', 'yero', 'plaster'];
 
-  for (const h of houses) {
+  type HouseShell = Pick<HouseSpec, 'x' | 'z' | 'w' | 'd' | 'floors' | 'rotY'>;
+  /** Emits walls, roof, awning and windows for one house. Returns the height of its roof line. */
+  const addHouse = (h: HouseShell, index: number, ground: WallStyle, groundTint: number, buckets: Record<WallStyle, Bucket>): number => {
     const gfH = 2.85;
-    // Ground floor volume
+    const upperFloors = h.floors - 1;
+    const upH = upperFloors * 2.55;
+    const roofY = gfH + upH;
+    const front = h.z > 0 ? -1 : 1; // faces the street
+    const cos = Math.cos(h.rotY);
+    const sin = Math.sin(h.rotY);
+    const push = (style: WallStyle, tint: number) => {
+      dummy.updateMatrix();
+      buckets[style].matrices.push(dummy.matrix.clone());
+      buckets[style].colors.push(tint);
+    };
+
     dummy.position.set(h.x, gfH * 0.5, h.z);
     dummy.rotation.set(0, h.rotY, 0);
     dummy.scale.set(h.w, gfH, h.d);
-    dummy.updateMatrix();
+    push(ground, groundTint);
 
-    if (h.style === 'plaster') {
-      plasterWalls.setMatrixAt(pIdx, dummy.matrix);
-      plasterWalls.setColorAt(pIdx, colorTmp.setHex(h.tint));
-      pIdx++;
-    } else {
-      chbWalls.setMatrixAt(cIdx, dummy.matrix);
-      chbWalls.setColorAt(cIdx, colorTmp.setHex(0xd8d6d0));
-      cIdx++;
-    }
+    // Upper floors lean 0.27 m out over the eskinitas.
+    const upper = upperStyles[index % upperStyles.length];
+    dummy.position.set(h.x, gfH + upH * 0.5, h.z);
+    dummy.scale.set(h.w + 0.55, upH, h.d + 0.55);
+    push(upper, styleTint(upper, index));
 
-    // Upper cantilevered wood/yero extensions (cantilever 0.35m over narrow eskinitas!)
-    const upperFloors = h.floors - 1;
-    let roofBaseY = gfH;
-    if (upperFloors > 0) {
-      const upH = upperFloors * 2.55;
-      dummy.position.set(h.x, gfH + upH * 0.5, h.z);
-      dummy.rotation.set(0, h.rotY, 0);
-      dummy.scale.set(h.w + 0.55, upH, h.d + 0.55);
-      dummy.updateMatrix();
-      upperWoodExtensions.setMatrixAt(uIdx++, dummy.matrix);
-      roofBaseY += upH;
-
-      // Glowing 2nd-floor jalousie window facing street/alley
-      const faceSign = h.z > 0 ? -1 : 1;
-      dummy.position.set(h.x + (h.w * 0.2), gfH + 1.3, h.z + faceSign * ((h.d + 0.58) * 0.5));
-      dummy.rotation.set(0, faceSign < 0 ? Math.PI : 0, 0);
+    // Jalousie windows on the front and both sides of each upper floor.
+    const addWindow = (lx: number, y: number, lz: number, turn: number) => {
+      dummy.position.set(h.x + lx * cos + lz * sin, y, h.z - lx * sin + lz * cos);
+      dummy.rotation.set(0, h.rotY + turn, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      glowingWindows.setMatrixAt(wIdx++, dummy.matrix);
+      windowMatrices.push(dummy.matrix.clone());
+    };
+    for (let f = 0; f < upperFloors; f++) {
+      const y = gfH + 1.35 + f * 2.55;
+      const faceZ = front * ((h.d + 0.55) * 0.5 + 0.03);
+      for (const slot of h.w > 6.5 ? [-0.32, 0, 0.32] : [-0.24, 0.24]) {
+        addWindow(slot * h.w, y, faceZ, front < 0 ? Math.PI : 0);
+      }
+      for (const side of [-1, 1]) {
+        addWindow(side * ((h.w + 0.55) * 0.5 + 0.03), y, front * h.d * 0.18, (side * Math.PI) / 2);
+      }
     }
 
-    // Pitched Rusted Corrugated Yero Roof + Eave Overhang
-    dummy.position.set(h.x, roofBaseY + 0.18, h.z);
-    dummy.rotation.set(0.08 * (h.z > 0 ? -1 : 1), h.rotY, 0.03);
-    dummy.scale.set(h.w + 1.15, 0.12, h.d + 1.15);
-    dummy.updateMatrix();
-    yeroRoofs.setMatrixAt(rIdx++, dummy.matrix);
+    // Corrugated yero roof, lifted clear of the walls so its pitch never cuts through them.
+    dummy.position.set(h.x, roofY + 0.4, h.z);
+    dummy.rotation.set(0.07 * front, h.rotY, 0.02);
+    dummy.scale.set(h.w + 1.15, 0.07, h.d + 1.15);
+    push('yero', ROOF_TINTS[(index * 3) % ROOF_TINTS.length]);
 
-    // Lower 1st-floor corrugated yero awning over doorway/alley
-    const awningZ = h.z + (h.z > 0 ? -1 : 1) * (h.d * 0.5 + 0.45);
-    dummy.position.set(h.x, gfH - 0.12, awningZ);
-    dummy.rotation.set(h.z > 0 ? -0.22 : 0.22, h.rotY, 0);
-    dummy.scale.set(h.w * 0.72, 0.06, 1.05);
-    dummy.updateMatrix();
-    yeroRoofs.setMatrixAt(rIdx++, dummy.matrix);
+    // Lower awning over the doorway. The sari-sari store has its tarpaulin sign there instead.
+    if (h.x === STORE_HOUSE_X && h.z === 8.4) return roofY;
+    dummy.position.set(h.x, gfH - 0.12, h.z + front * (h.d * 0.5 + 0.45));
+    dummy.rotation.set(front * 0.22, h.rotY, 0);
+    dummy.scale.set(h.w * 0.72, 0.05, 1.05);
+    push('yero', ROOF_TINTS[(index * 3 + 1) % ROOF_TINTS.length]);
+    return roofY;
+  };
 
-    // Old rubber car tires weighting down the yero roof against typhoons!
-    for (let k = 0; k < 2; k++) {
-      dummy.position.set(
-        h.x + (k === 0 ? -1.1 : 1.25),
-        roofBaseY + 0.3,
-        h.z + (k === 0 ? -0.8 : 0.9),
-      );
+  houses.forEach((h, index) => {
+    const ground = h.style as WallStyle;
+    const roofY = addHouse(h, index, ground, ground === 'plaster' ? h.tint : 0xd8d6d0, nearWalls);
+
+    // Old car tires weigh the roof down against typhoons.
+    for (const [tx, tz] of [[-1.1, -0.8], [1.25, 0.9]]) {
+      dummy.position.set(h.x + tx, roofY + 0.52, h.z + tz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      roofTires.setMatrixAt(tIdx++, dummy.matrix);
+      tireMatrices.push(dummy.matrix.clone());
     }
 
     if (h.collidable) {
-      const totalH = roofBaseY;
       physics.addStaticBox(
-        new THREE.Vector3(h.x, totalH * 0.5, h.z),
-        new THREE.Vector3(h.w * 0.5, totalH * 0.5, h.d * 0.5),
+        new THREE.Vector3(h.x, roofY * 0.5, h.z),
+        new THREE.Vector3(h.w * 0.5, roofY * 0.5, h.d * 0.5),
         h.rotY,
       );
     }
-  }
+  });
 
-  plasterWalls.count = pIdx;
-  chbWalls.count = cIdx;
-  upperWoodExtensions.count = uIdx;
-  yeroRoofs.count = rIdx;
-  roofTires.count = tIdx;
-  glowingWindows.count = wIdx;
+  const outerHouses = planOuterHouses();
+  outerHouses.forEach((h, i) => {
+    const ground: WallStyle = i % 3 === 0 ? 'chb' : 'plaster';
+    addHouse(h, i, ground, ground === 'chb' ? 0xd8d6d0 : HOUSE_PASTELS[(i * 7) % HOUSE_PASTELS.length], farWalls);
+  });
 
-  for (const im of [plasterWalls, chbWalls, upperWoodExtensions, yeroRoofs, roofTires]) {
-    im.castShadow = true;
-    im.receiveShadow = true;
-    im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    root.add(im);
+  const instanced: THREE.InstancedMesh[] = [];
+  const emit = (geo: THREE.BufferGeometry, mat: THREE.Material, matrices: THREE.Matrix4[], colors?: number[]) => {
+    const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
+    matrices.forEach((m, i) => {
+      mesh.setMatrixAt(i, m);
+      if (colors) mesh.setColorAt(i, colorTmp.setHex(colors[i]));
+    });
+    mesh.computeBoundingSphere();
+    instanced.push(mesh);
+    root.add(mesh);
+    return mesh;
+  };
+  for (const buckets of [nearWalls, farWalls]) {
+    for (const style of ['plaster', 'chb', 'wood', 'yero'] as const) {
+      const mesh = emit(unitBox, mats[style], buckets[style].matrices, buckets[style].colors);
+      mesh.castShadow = buckets === nearWalls;
+      mesh.receiveShadow = true;
+    }
   }
-  glowingWindows.instanceMatrix.needsUpdate = true;
-  root.add(glowingWindows);
+  const roofTires = emit(tireGeo, mats.rubberTire, tireMatrices);
+  roofTires.castShadow = true;
+  roofTires.receiveShadow = true;
+  const winMat = createJalousieMaterial();
+  emit(new THREE.PlaneGeometry(1.05, 1.0), winMat, windowMatrices);
 
   // 5. Hero Corner Sari-Sari Store Facade on Building (10.2, 8.4) Facing North Street (z = 5.28)!
   const storeZ = 5.25;
@@ -429,22 +416,52 @@ export function buildBarangayEnvironment(
   // 6. West & East Street Perimeter Chokes (Zero Invisible Walls!)
   // West Choke (x = -24.5, z = 0): Parked Filipino Tricycle + Wooden Kariton + Blue 200L Water Drums!
   const trikeGroup = new THREE.Group();
-  const sidecarBody = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, 1.65), mats.gatePaint);
-  sidecarBody.position.set(0, 0.65, 0.45);
-  const sidecarRoof = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 1.95), mats.plasticBlue);
-  sidecarRoof.position.set(0, 1.52, 0.35);
-  const motoFrame = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.78, 1.85), mats.darkSteel);
-  motoFrame.position.set(-0.75, 0.62, 0.3);
-  trikeGroup.add(sidecarBody, sidecarRoof, motoFrame);
-  for (const [wx, wz] of [
-    [-0.75, 1.1],
-    [-0.75, -0.55],
-    [0.58, 0.45],
-  ]) {
-    const wheel = new THREE.Mesh(tireGeo.clone().rotateZ(Math.PI / 2), mats.rubberTire);
-    wheel.position.set(wx, 0.36, wz);
-    trikeGroup.add(wheel);
-  }
+  const part = (geo: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, rz = 0) =>
+    geo.rotateX(rx).rotateZ(rz).translate(x, y, z);
+  const trikePart = (mat: THREE.Material, geos: THREE.BufferGeometry[]) => {
+    const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    trikeGroup.add(mesh);
+  };
+  const rod = (len: number, r = 0.022) => new THREE.CylinderGeometry(r, r, len, 6);
+  // Painted sheet-metal sidecar tub, nose, mudguard and arched roof on pipe posts.
+  const trikePaint = mats.gatePaint.clone();
+  trikePaint.userData = {}; // clone() copied the "already lit by fireworks" flag
+  trikePaint.color.set(0xd8503a);
+  trikePaint.metalness = 0.08;
+  pyroLights.injectMaterial(trikePaint, 'trike');
+  trikePart(trikePaint, [
+    part(new THREE.BoxGeometry(1.12, 0.5, 1.5), 0, 0.6, 0.4),
+    part(new THREE.CylinderGeometry(0.25, 0.25, 1.12, 12, 1, false, 0, Math.PI), 0, 0.6, 1.15, 0, Math.PI / 2),
+    part(new THREE.BoxGeometry(1.12, 0.5, 0.05), 0, 1.05, -0.34, -0.12),
+    part(new THREE.CylinderGeometry(1.15, 1.15, 1.95, 14, 1, false, -0.56, 1.12), 0, 0.68, 0.35, -Math.PI / 2),
+    part(new THREE.BoxGeometry(0.24, 0.24, 0.52), -0.95, 0.92, 0.42),
+  ]);
+  trikePart(mats.darkSteel, [
+    ...[[-0.52, 1.1], [0.52, 1.1], [-0.52, -0.35], [0.52, -0.35]].map(([x, z]) => part(rod(0.95), x, 1.2, z)),
+    part(rod(1.05), 0, 1.02, 1.12, 0, Math.PI / 2),
+    part(rod(1.7, 0.03), -0.95, 0.5, 0.3, Math.PI / 2),
+    part(rod(0.95, 0.03), -0.95, 0.72, 1.02, -0.38),
+    part(rod(0.72), -0.95, 1.14, 0.86, 0, Math.PI / 2),
+    part(rod(0.8, 0.035), -0.82, 0.3, -0.35, Math.PI / 2),
+    part(new THREE.BoxGeometry(0.3, 0.34, 0.42), -0.95, 0.46, 0.32),
+    part(rod(0.5), -0.48, 0.42, 0.75, 0, Math.PI / 2),
+    part(rod(0.5), -0.48, 0.42, -0.1, 0, Math.PI / 2),
+  ]);
+  trikePart(mats.rubberTire, [
+    part(new THREE.BoxGeometry(0.95, 0.12, 0.5), 0, 0.9, -0.05),
+    part(new THREE.BoxGeometry(0.27, 0.1, 0.72), -0.95, 0.9, -0.12),
+    ...[[-0.95, 1.18], [-0.95, -0.5], [0.66, 0.35]].map(([x, z]) =>
+      part(new THREE.TorusGeometry(0.27, 0.055, 8, 22).rotateY(Math.PI / 2), x, 0.325, z),
+    ),
+  ]);
+  trikePart(mats.tinCan, [
+    part(new THREE.CylinderGeometry(0.1, 0.07, 0.12, 14), -0.95, 0.98, 1.0, Math.PI / 2),
+    ...[[-0.95, 1.18], [-0.95, -0.5], [0.66, 0.35]].map(([x, z]) =>
+      part(new THREE.CylinderGeometry(0.21, 0.21, 0.03, 14), x, 0.325, z, 0, Math.PI / 2),
+    ),
+  ]);
   trikeGroup.position.set(-23.2, 0, -0.6);
   trikeGroup.rotation.y = 0.25;
   root.add(trikeGroup);
@@ -489,8 +506,9 @@ export function buildBarangayEnvironment(
     [5.2, 13.8],
   ];
 
+  const outerLamps = outerLampPositions();
   const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, 8.8, 8);
-  const polesInst = new THREE.InstancedMesh(poleGeo, mats.concreteCurb, polePositions.length);
+  const polesInst = new THREE.InstancedMesh(poleGeo, mats.concreteCurb, polePositions.length + outerLamps.length);
   polesInst.castShadow = true;
   for (let i = 0; i < polePositions.length; i++) {
     const [px, pz] = polePositions[i];
@@ -502,28 +520,50 @@ export function buildBarangayEnvironment(
     polesInst.setMatrixAt(i, dummy.matrix);
     physics.addStaticCylinder(new THREE.Vector3(px, 2.0, pz), 2.0, 0.18);
   }
+  outerLamps.forEach((lamp, i) => {
+    dummy.position.set(lamp.x, 4.4, lamp.poleZ);
+    dummy.rotation.set(0.01, i, i % 2 ? 0.02 : -0.015);
+    dummy.updateMatrix();
+    polesInst.setMatrixAt(polePositions.length + i, dummy.matrix);
+  });
+  polesInst.computeBoundingSphere();
   polesInst.instanceMatrix.needsUpdate = true;
   root.add(polesInst);
 
-  // Warm gooseneck streetlamps on 3 poles, each with a volumetric cone
+  // Warm gooseneck streetlamps on 3 poles, each with a real light and a volumetric cone. The outer
+  // lamps share the same arm and lens but are lit in closed form by the surface shaders.
   const cones: THREE.ShaderMaterial[] = [];
+  const armGeos: THREE.BufferGeometry[] = [];
+  const lensGeos: THREE.BufferGeometry[] = [];
+  const addLampHead = (x: number, y: number, z: number, poleZ: number) => {
+    const reach = z - poleZ;
+    const arm = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(x, y - 0.35, poleZ),
+      new THREE.Vector3(x, y + 0.28, poleZ + reach * 0.3),
+      new THREE.Vector3(x, y + 0.12, z),
+    );
+    armGeos.push(new THREE.TubeGeometry(arm, 8, 0.03, 6));
+    armGeos.push(new THREE.CylinderGeometry(0.07, 0.2, 0.14, 12).translate(x, y + 0.09, z));
+    lensGeos.push(new THREE.SphereGeometry(0.13, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(x, y + 0.02, z));
+    halos.push({ position: new THREE.Vector3(x, y - 0.05, z), color: SODIUM, size: 4.2, blink: 0 });
+  };
   for (const idx of [1, 2, 6]) {
     const [px, pz] = polePositions[idx];
-    const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 8, 8),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 3.3, 1.8) }),
-    );
-    bulb.position.set(px, 6.4, pz + (pz < 0 ? 0.5 : -0.5));
-    root.add(bulb);
+    const bulb = new THREE.Vector3(px, 6.3, pz + (pz < 0 ? 0.95 : -0.95));
+    addLampHead(bulb.x, bulb.y, bulb.z, pz);
 
-    const lampLight = new THREE.PointLight(0xffcf87, 3.6, 16, 1.7);
-    lampLight.position.copy(bulb.position).add(new THREE.Vector3(0, -0.2, 0));
+    const lampLight = new THREE.PointLight(0xffc070, 5.2, 18, 1.6);
+    lampLight.position.set(bulb.x, bulb.y - 0.2, bulb.z);
     root.add(lampLight);
 
-    const cone = createLightCone(bulb.position, 2.6, new THREE.Color(1.0, 0.72, 0.4), 0.11);
+    const cone = createLightCone(bulb, 2.9, new THREE.Color(1.0, 0.68, 0.34), 0.1);
     cones.push(cone.material);
     root.add(cone.mesh);
   }
+  for (const lamp of outerLamps) addLampHead(lamp.x, lamp.bulb.y, lamp.bulb.z, lamp.poleZ);
+  const lampArms = new THREE.Mesh(mergeGeometries(armGeos), mats.darkSteel);
+  const lensMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.6, 3.0, 1.45) });
+  root.add(lampArms, new THREE.Mesh(mergeGeometries(lensGeos), lensMat));
   const storeCone = createLightCone(
     new THREE.Vector3(storeX, 2.35, storeZ - 0.55),
     1.9,
@@ -554,6 +594,17 @@ export function buildBarangayEnvironment(
         new THREE.Vector3(bx + lat, hOff + (strand % 2) * 0.15, bz + lat),
         0.35 + (strand % 3) * 0.24,
       );
+    }
+  }
+  // Lines carry on from pole to pole down both ends of the street.
+  for (const side of [-1, 1]) {
+    const run = outerLamps.filter((l) => Math.sign(l.x) === side).map((l) => [l.x, l.poleZ]);
+    run.unshift(side < 0 ? polePositions[0] : polePositions[3]);
+    for (let i = 0; i < run.length - 1; i++) {
+      for (let strand = 0; strand < 4; strand++) {
+        const y = 7.2 + strand * 0.34;
+        addWire(new THREE.Vector3(run[i][0], y, run[i][1]), new THREE.Vector3(run[i + 1][0], y, run[i + 1][1]), 0.6 + strand * 0.2);
+      }
     }
   }
   // Cross-street house service drops
@@ -619,6 +670,12 @@ export function buildBarangayEnvironment(
     dummy.scale.setScalar(1);
     dummy.updateMatrix();
     parolsInst.setMatrixAt(parolCount, dummy.matrix);
+    halos.push({
+      position: new THREE.Vector3(dummy.position.x, 2.65, dummy.position.z + faceSign * 0.1),
+      color: new THREE.Color(parolColors[i % parolColors.length]).multiplyScalar(0.5),
+      size: 1.7,
+      blink: 0,
+    });
     parolsInst.setColorAt(parolCount, colorTmp.setHex(parolColors[i % parolColors.length]));
     parolCount++;
   }
@@ -760,7 +817,23 @@ export function buildBarangayEnvironment(
     },
   ];
 
-  const disposeDetails = buildBarangayDetails(root, houses, mats, physics);
+  const disposeDetails = buildBarangayDetails(
+    root,
+    [...houses, ...outerHouses.filter((h) => Math.abs(h.x) < 62 && h.z > -12 && h.z < 13).map((h) => ({ ...h, collidable: false }))],
+    mats,
+    physics,
+  );
+
+  // Aircraft warning beacons on the far condominiums.
+  for (const [angle, height] of [[1.38, 27], [1.52, 31], [1.25, 24], [4.4, 29], [4.62, 33], [5.85, 26]]) {
+    halos.push({
+      position: new THREE.Vector3(Math.sin(angle) * 168, height, Math.cos(angle) * 168),
+      color: new THREE.Color(9, 0.5, 0.35),
+      size: 5,
+      blink: 0.45,
+    });
+  }
+  const outskirts = buildOutskirts(root, tier, mats, pyroLights, (scene.fog as THREE.FogExp2).color, halos);
 
   return {
     group: root,
@@ -770,6 +843,7 @@ export function buildBarangayEnvironment(
       lastElapsed = elapsed;
       parolMat.uniforms.uTime.value = elapsed;
       winMat.uniforms.uTime.value = elapsed;
+      outskirts.update(elapsed);
       for (const cone of cones) cone.uniforms.uTime.value = elapsed;
       if (shadowRefresh > 0) {
         shadowRefresh -= dt;
@@ -784,12 +858,18 @@ export function buildBarangayEnvironment(
       if (next.enableStoreShadow) storeLight.shadow.needsUpdate = true;
       for (const cone of cones) cone.uniforms.uNoise.value = next.id === 'high' ? 1 : 0;
       mats.setTriplanar(next.triplanar);
+      outskirts.applyTier(next);
     },
     dispose() {
       disposeDetails();
+      outskirts.dispose();
+      for (const mesh of instanced) mesh.dispose();
+      lampArms.geometry.dispose();
+      lensMat.dispose();
       winMat.dispose();
       shopMat.dispose();
       rimMat.dispose();
+      trikePaint.dispose();
       courtTex.dispose();
       courtMat.dispose();
       parolGeo.dispose();

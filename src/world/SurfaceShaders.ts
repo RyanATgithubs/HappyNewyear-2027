@@ -20,39 +20,115 @@ export const PUDDLE_GLSL = /* glsl */ `
   }
 `;
 
-/** Mirror-slick puddles with a dark damp rim, crack lines, and subtle ripples. */
-export function applyWetStreet(material: THREE.MeshStandardMaterial): void {
+/** Street lamps that line the kalsada beyond the playable area. The pole builder reads the same numbers. */
+export const OUTER_LAMPS = { firstX: 34, spacing: 18, count: 6, northZ: -1.6, southZ: 3.9, height: 6.2 };
+
+const glslFloat = (n: number) => n.toFixed(3);
+
+/**
+ * Lights the far street from evenly spaced lamps computed in closed form, so a dozen distant lamps
+ * cost no real lights and no draw calls.
+ */
+const OUTER_LAMP_GLSL = /* glsl */ `
+  vec3 outerLampLight(vec3 wp, vec3 n) {
+    float ax = abs(wp.x);
+    if (ax < ${glslFloat(OUTER_LAMPS.firstX - 14)}) return vec3(0.0);
+    float k = clamp(floor((ax - ${glslFloat(OUTER_LAMPS.firstX)}) / ${glslFloat(OUTER_LAMPS.spacing)} + 0.5), 0.0, ${glslFloat(OUTER_LAMPS.count - 1)});
+    float lampZ = mod(k, 2.0) < 0.5 ? ${glslFloat(OUTER_LAMPS.northZ)} : ${glslFloat(OUTER_LAMPS.southZ)};
+    vec3 lamp = vec3(sign(wp.x) * (${glslFloat(OUTER_LAMPS.firstX)} + k * ${glslFloat(OUTER_LAMPS.spacing)}), ${glslFloat(OUTER_LAMPS.height)}, lampZ);
+    vec3 toLamp = lamp - wp;
+    float d2 = dot(toLamp, toLamp);
+    float window = max(0.0, 1.0 - d2 / 256.0);
+    float nl = max(dot(n, toLamp / sqrt(d2)), 0.0);
+    return vec3(1.0, 0.62, 0.27) * (9.0 * nl * window * window / (1.0 + d2 * 0.22));
+  }
+`;
+
+const GROUND_PARS = /* glsl */ `
+  uniform sampler2D uSoilMap;
+  uniform sampler2D uSoilNormal;
+  float gPaved;
+  float gNear;
+
+  // 1 on paving, 0 on packed soil: the barangay block plus the kalsada running out both ends.
+  float pavedMask(vec2 p) {
+    float ragged = (puddleNoise(p * 0.8) - 0.5) * 1.5 + (puddleNoise(p * 3.7) - 0.5) * 0.5;
+    vec2 d = abs(p - vec2(0.0, 5.4)) - vec2(30.0, 24.2);
+    float block = -max(d.x, d.y);
+    float lane = 3.9 - abs(p.y - 1.1);
+    return smoothstep(-0.3, 0.3, max(block, lane) + ragged);
+  }
+`;
+
+/**
+ * The one ground surface: wet cracked paving with mirror-slick puddles that breaks up into packed
+ * soil and weeds, so no seam or edge shows where the playable area ends.
+ */
+export function applyWetStreet(
+  material: THREE.MeshStandardMaterial,
+  soil: { map: THREE.Texture; normalMap: THREE.Texture },
+): void {
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSoilMap = { value: soil.map };
+    shader.uniforms.uSoilNormal = { value: soil.normalMap };
     shader.fragmentShader =
       PUDDLE_GLSL +
+      OUTER_LAMP_GLSL +
+      GROUND_PARS +
       shader.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `vec2 wetXZ = vPyroWorldPos.xz;
+          gPaved = pavedMask(wetXZ);
+          gNear = 1.0 - smoothstep(14.0, 48.0, length(cameraPosition - vPyroWorldPos));
+          // Second rotated, larger sample hides the texture tiling.
+          vec2 farUv = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.37 + 0.31;
+          float breakup = smoothstep(0.3, 0.7, puddleNoise(wetXZ * 0.31 + 4.0));
+          vec3 paving = mix(texture2D(map, vMapUv).rgb, texture2D(map, farUv).rgb, breakup * 0.75);
+          vec3 soilCol = mix(texture2D(uSoilMap, wetXZ * 0.36).rgb, texture2D(uSoilMap, wetXZ.yx * 0.13).rgb, 0.4);
+          float weeds = smoothstep(0.42, 0.68, puddleNoise(wetXZ * 0.4 + 17.0) * 0.6 + puddleNoise(wetXZ * 2.9) * 0.4);
+          soilCol = mix(soilCol * 0.85, soilCol * vec3(0.42, 0.62, 0.24), weeds * 0.8);
+          // Older repair patches of paler concrete, and dirt washed over the edges.
+          float patchy = smoothstep(0.58, 0.62, puddleNoise(floor(wetXZ * 0.42) * 7.3)) ;
+          paving *= mix(1.0, 1.35, patchy * 0.6);
+          paving = mix(paving, soilCol, (1.0 - smoothstep(0.45, 0.8, puddleNoise(wetXZ * 0.17 + 40.0) + 0.25)) * 0.45);
+          diffuseColor.rgb *= mix(soilCol, paving, gPaved);`,
+        )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-          vec2 wetXZ = vPyroWorldPos.xz;
+          roughnessFactor = mix(0.93, roughnessFactor, gPaved);
           float pN = puddleField(wetXZ);
-          float puddleMask = smoothstep(0.56, 0.66, pN);
+          float puddleMask = smoothstep(0.56, 0.66, pN) * mix(0.55, 1.0, gPaved);
           float dampRim = smoothstep(0.47, 0.56, pN) * (1.0 - puddleMask);
           float crack = 1.0 - smoothstep(0.0, 0.022, abs(puddleNoise(wetXZ * 0.9 + 31.0) - puddleNoise(wetXZ * 2.3) * 0.35 - 0.32));
-          crack *= smoothstep(0.45, 0.7, puddleNoise(wetXZ * 0.13 + 9.0));
+          crack *= smoothstep(0.45, 0.7, puddleNoise(wetXZ * 0.13 + 9.0)) * gPaved * gNear;
           diffuseColor.rgb *= 0.8 + 0.4 * puddleNoise(wetXZ * 0.11);
           diffuseColor.rgb *= 1.0 - crack * 0.45;
           diffuseColor.rgb *= 1.0 - dampRim * 0.38;
           diffuseColor.rgb *= mix(1.0, 0.5, puddleMask);
           roughnessFactor = mix(roughnessFactor, 0.3, dampRim);
-          roughnessFactor = mix(roughnessFactor, 0.05, puddleMask);`,
+          roughnessFactor = mix(roughnessFactor, mix(0.16, 0.05, gNear), puddleMask);`,
         )
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
-          float pFlat = smoothstep(0.56, 0.68, puddleField(vPyroWorldPos.xz));
+          vec3 soilN = texture2D(uSoilNormal, wetXZ * 0.36).xyz * 2.0 - 1.0;
+          vec3 soilView = normalize((viewMatrix * vec4(soilN.x, max(soilN.z, 0.2), soilN.y, 0.0)).xyz);
+          normal = normalize(mix(soilView, normal, gPaved));
+          float pFlat = smoothstep(0.56, 0.68, pN) * mix(0.55, 1.0, gPaved);
           vec3 worldUpView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-          normal = normalize(mix(normal, worldUpView, pFlat * 0.96));
+          normal = normalize(mix(normal, worldUpView, max(pFlat * 0.96, (1.0 - gNear) * 0.7)));
           vec2 ripple = vec2(
-            puddleNoise(vPyroWorldPos.xz * 7.0) - puddleNoise(vPyroWorldPos.xz * 7.0 + vec2(5.2, 1.3)),
-            puddleNoise(vPyroWorldPos.xz * 7.0 + vec2(2.8, 9.1)) - 0.5
+            puddleNoise(wetXZ * 7.0) - puddleNoise(wetXZ * 7.0 + vec2(5.2, 1.3)),
+            puddleNoise(wetXZ * 7.0 + vec2(2.8, 9.1)) - 0.5
           );
-          normal = normalize(normal + (viewMatrix * vec4(ripple.x, 0.0, ripple.y, 0.0)).xyz * mix(0.05, 0.022, pFlat));`,
+          normal = normalize(normal + (viewMatrix * vec4(ripple.x, 0.0, ripple.y, 0.0)).xyz * mix(0.05, 0.022, pFlat) * gNear);`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance += diffuseColor.rgb * outerLampLight(vPyroWorldPos, vec3(0.0, 1.0, 0.0));`,
         );
   };
 }
@@ -62,6 +138,7 @@ const WEATHER_PARS = /* glsl */ `
   vec2 gUvX, gUvY, gUvZ;
   vec3 gTriW;
   float gDamp;
+  float gRust;
 
   float wHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
   float wNoise(vec2 p) {
@@ -129,8 +206,13 @@ const WEATHER_PARS = /* glsl */ `
  * textures, plus rising damp, rain streaks and macro grime. Requires the pyro light injection,
  * which declares vPyroWorldPos.
  */
-export function applyWorldProjection(material: THREE.MeshStandardMaterial, triplanar: boolean): void {
+export function applyWorldProjection(
+  material: THREE.MeshStandardMaterial,
+  triplanar: boolean,
+  weathering?: 'rust' | 'peel',
+): void {
   setTriplanar(material, triplanar);
+  if (weathering) (material.defines ??= {})[weathering === 'rust' ? 'SURF_RUST' : 'SURF_PEEL'] = '';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader =
       `varying vec3 vSurfaceNormal;\n` +
@@ -148,6 +230,7 @@ export function applyWorldProjection(material: THREE.MeshStandardMaterial, tripl
 
     shader.fragmentShader =
       WEATHER_PARS +
+      OUTER_LAMP_GLSL +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -170,13 +253,43 @@ export function applyWorldProjection(material: THREE.MeshStandardMaterial, tripl
           diffuseColor.rgb *= 1.0 - streak * 0.38 * vertical;`,
         )
         .replace(
+          '#include <color_fragment>',
+          // After the per-house tint, so bare cement and rust do not take the paint colour.
+          `#include <color_fragment>
+          vec2 face = mix(wp.xz, vec2(along, wp.y), vertical);
+          gRust = 0.0;
+          #ifdef SURF_RUST
+            // Rust blooms in patches and bleeds downhill along the corrugation.
+            gRust = smoothstep(0.46, 0.68, wFbm(face * vec2(1.3, 0.55) + 3.0) + streak * 0.15);
+            float rustLum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+            vec3 rustCol = mix(vec3(0.62, 0.27, 0.11), vec3(0.3, 0.13, 0.07), wNoise(face * 5.0));
+            diffuseColor.rgb = mix(diffuseColor.rgb * 0.62, rustCol * (0.25 + rustLum), gRust * 0.88);
+          #endif
+          #ifdef SURF_PEEL
+            // Paint has flaked off to bare cement, mostly low on the wall, with a dark lifted edge.
+            float peelN = wFbm(face * 0.9 + 21.0) * 0.72 + wNoise(face * 11.0) * 0.17 + wNoise(face * 27.0) * 0.11;
+            peelN += (1.0 - smoothstep(0.0, 2.2, wp.y)) * 0.09;
+            float peel = smoothstep(0.62, 0.65, peelN);
+            float lip = smoothstep(0.595, 0.62, peelN) * (1.0 - peel);
+            float cementLum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.9, 0.82) * (cementLum * 0.72 + 0.02), peel * 0.8);
+            diffuseColor.rgb *= 1.0 - lip * 0.3;
+          #endif`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance += diffuseColor.rgb * outerLampLight(vPyroWorldPos, normalize(vSurfaceNormal));`,
+        )
+        .replace(
           '#include <roughnessmap_fragment>',
           `float roughnessFactor = roughness * worldSample( roughnessMap ).g;
-          roughnessFactor *= mix(1.0, 0.55, gDamp);`,
+          roughnessFactor *= mix(1.0, 0.55, gDamp);
+          roughnessFactor = mix(roughnessFactor, 0.94, gRust);`,
         )
         .replace(
           '#include <metalnessmap_fragment>',
-          `float metalnessFactor = metalness * worldSample( metalnessMap ).b;`,
+          `float metalnessFactor = metalness * worldSample( metalnessMap ).b * (1.0 - gRust * 0.9);`,
         )
         .replace(
           '#include <normal_fragment_maps>',

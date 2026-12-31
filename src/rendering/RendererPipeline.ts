@@ -46,8 +46,8 @@ export class RendererPipeline {
   private smokeHazeAccum = 0;
   private blastTrauma = 0;
   private baseExposure = 1.1;
-  // Matched to AtTheEndOfTheLine NightHorizon / NightZenith sRGB -> Linear deep dark teal-slate night air!
-  private baseFogColor = new THREE.Color().setRGB(0.06, 0.12, 0.14, THREE.SRGBColorSpace);
+  // Humid slate night air, lifted slightly by the city glow. The sky horizon fades to this same colour.
+  private baseFogColor = new THREE.Color().setRGB(0.13, 0.165, 0.19, THREE.SRGBColorSpace);
   private baseHemiSky = new THREE.Color().setRGB(0.13, 0.23, 0.27, THREE.SRGBColorSpace);
 
   private readonly moonDirection = new THREE.Vector3(0.42, 0.56, -0.71).normalize();
@@ -90,7 +90,7 @@ export class RendererPipeline {
     this.camera.userData.isMainView = true;
 
     // Subtle tropical night moonlight + cool NightGround bounce (matched to AtTheEndOfTheLine SkyPainter)
-    this.hemiLight = new THREE.HemisphereLight(0x1c3540, 0x0c1418, 0.62);
+    this.hemiLight = new THREE.HemisphereLight(0x1c3540, 0x1c1712, 1.15);
     this.scene.add(this.hemiLight);
 
     // Moon directional light aligned with the sky dome's cratered 3D Moon!

@@ -39,6 +39,23 @@ function repairZeroNormals(root: THREE.Object3D): void {
   });
 }
 
+/** Moonlight at a grazing angle turned whole leaves white, so give them a waxy sheen, not a mirror. */
+function softenLeafShine(material: THREE.MeshStandardMaterial): void {
+  if (material.userData.leafShineSoftened) return;
+  material.userData.leafShineSoftened = true;
+  const previous = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_physical_fragment>',
+      `#include <lights_physical_fragment>
+      material.roughness = max( material.roughness, 0.55 );
+      material.specularColor *= 0.3;
+      material.specularF90 *= 0.15;`,
+    );
+  };
+}
+
 /**
  * Integrates `D:\GithubRepositories\ProcThreeTree` (`threejs-tree-gen@2.33.1`):
  * - Builds 8 shared verified Philippine tropical plant templates at startup (`0 KB` 3D downloads!)
@@ -405,6 +422,7 @@ export class BarangayFlora {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
         if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+          if (m.name === 'leaf') softenLeafShine(m as THREE.MeshStandardMaterial);
           pyroLights.injectMaterial(m as THREE.MeshStandardMaterial, `${tagPrefix}_${idx++}`);
         }
       }

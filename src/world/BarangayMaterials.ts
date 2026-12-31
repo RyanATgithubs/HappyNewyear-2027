@@ -99,7 +99,7 @@ export async function loadBarangayMaterials(
     pmrem.compileEquirectangularShader();
     envMap = pmrem.fromEquirectangular(hdrTex).texture;
     scene.environment = envMap;
-    scene.environmentIntensity = 0.34;
+    scene.environmentIntensity = 0.46;
     hdrTex.dispose();
     pmrem.dispose();
     disposableTextures.push(envMap);
@@ -108,7 +108,7 @@ export async function loadBarangayMaterials(
   }
 
   // 2. Load the 6 KTX2 PBR material sets
-  const keys: MaterialSetKey[] = ['yero', 'chb', 'plaster', 'asphalt', 'wood', 'mud'];
+  const keys: MaterialSetKey[] = ['yero', 'chb', 'plaster', 'mud', 'asphalt', 'wood'];
   const loadedSets: Partial<Record<MaterialSetKey, THREE.MeshStandardMaterial>> = {};
 
   const loadTex = async (path: string, srgb: boolean, repeatX: number, repeatY: number) => {
@@ -126,7 +126,7 @@ export async function loadBarangayMaterials(
     yero: [2.2, 2.2],
     chb: [2.5, 2.0],
     plaster: [1.8, 1.8],
-    asphalt: [18.0, 18.0],
+    asphalt: [1.0, 1.0], // the ground mesh carries world-scale UVs
     wood: [2.0, 2.0],
     mud: [12.0, 12.0],
   };
@@ -159,9 +159,10 @@ export async function loadBarangayMaterials(
 
     if (key === 'asphalt') {
       // Wet-street hook goes on BEFORE the PyroLightPool hook.
-      applyWetStreet(mat);
+      const soil = loadedSets.mud!;
+      applyWetStreet(mat, { map: soil.map!, normalMap: soil.normalMap! });
     } else if (key !== 'mud') {
-      applyWorldProjection(mat, tier.triplanar);
+      applyWorldProjection(mat, tier.triplanar, key === 'yero' ? 'rust' : key === 'plaster' ? 'peel' : undefined);
       worldProjected.push(mat);
     }
 

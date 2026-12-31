@@ -84,6 +84,7 @@ export function buildBarangayDetails(
   const tankLegs = new Instances();
   const antennas = new Instances();
   const contacts = new Instances();
+  const aircons = new Instances();
 
   // Raised sidewalks (0.14 m; the player controller auto-steps them) framing the kalsada.
   const walks: Array<[number, number, number, number]> = [
@@ -127,6 +128,45 @@ export function buildBarangayDetails(
         concrete.add(px, gfH / 2, pz, 0.24, gfH, 0.24, h.rotY);
       }
     }
+    // Ring beam between floors, corner boards above it, and sills under the upper windows.
+    concrete.add(cx, gfH, cz, h.w + 0.66, 0.2, h.d + 0.66, h.rotY);
+    const upH = (h.floors - 1) * 2.55;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const [px, pz] = at(sx * (halfW + 0.26), sz * (halfD + 0.26));
+        doors.add(px, gfH + upH / 2, pz, 0.13, upH, 0.13, h.rotY);
+      }
+    }
+    for (let f = 0; f < h.floors - 1; f++) {
+      const y = gfH + 1.35 + f * 2.55;
+      if (f > 0) doors.add(cx, gfH + f * 2.55, cz, h.w + 0.62, 0.16, h.d + 0.62, h.rotY);
+      for (const slot of h.w > 6.5 ? [-0.32, 0, 0.32] : [-0.24, 0.24]) {
+        const [sx, sz] = at(slot * h.w, front * (halfD + 0.34));
+        concrete.add(sx, y - 0.56, sz, 1.25, 0.09, 0.2, h.rotY);
+        doors.add(sx, y + 0.57, sz, 1.25, 0.1, 0.16, h.rotY);
+      }
+    }
+    // Window-type aircon hanging off a side wall.
+    if (index % 3 === 1) {
+      const side = index % 2 ? 1 : -1;
+      const [ux, uz] = at(side * (halfW + 0.45), -front * halfD * 0.35);
+      aircons.add(ux, gfH + 1.2, uz, 0.45, 0.4, 0.6, h.rotY);
+    }
+    // Shallow railed balcony on some street fronts. The store keeps its sign clear.
+    if (index % 4 === 0 && index < 26) {
+      const lz = front * (halfD + 0.72);
+      const [bx, bz] = at(0, lz);
+      const bw = h.w * 0.86;
+      concrete.add(bx, gfH + 0.16, bz, bw, 0.12, 0.95, h.rotY);
+      const railZ = front * (halfD + 1.14);
+      const [rx, rz] = at(0, railZ);
+      frames.add(rx, gfH + 1.08, rz, bw, 0.05, 0.05, h.rotY);
+      const bars = Math.floor(bw / 0.17);
+      for (let b = 0; b <= bars; b++) {
+        const [px, pz] = at((b / bars - 0.5) * bw, railZ);
+        frames.add(px, gfH + 0.64, pz, 0.02, 0.86, 0.02, h.rotY);
+      }
+    }
     // Downspout on one front corner.
     const [dx, dz] = at((index % 2 ? 1 : -1) * (halfW - 0.3), front * (halfD + 0.06));
     pipes.add(dx, roofY / 2, dz, 1, roofY, 1);
@@ -157,14 +197,14 @@ export function buildBarangayDetails(
 
     if (index % 3 === 0) {
       const [tx, tz] = at(halfW * 0.35, -front * halfD * 0.3);
-      tanks.add(tx, roofY + 1.15, tz, 1, 1, 1);
+      tanks.add(tx, roofY + 1.4, tz, 1, 1, 1);
       for (const [ax, az] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]]) {
-        tankLegs.add(tx + ax, roofY + 0.45, tz + az, 0.06, 0.75, 0.06);
+        tankLegs.add(tx + ax, roofY + 0.65, tz + az, 0.06, 0.75, 0.06);
       }
     }
     if (index % 2 === 1) {
       const [ax, az] = at(-halfW * 0.4, front * halfD * 0.25);
-      antennas.add(ax, roofY + 0.2, az, 1, 1, 1, index);
+      antennas.add(ax, roofY + 0.4, az, 1, 1, 1, index);
     }
   });
 
@@ -178,6 +218,7 @@ export function buildBarangayDetails(
   doors.build(root, box, mats.wood, false);
   const pipeMat = mats.monoblocWhite;
   pipes.build(root, new THREE.CylinderGeometry(0.045, 0.045, 1, 8), pipeMat);
+  aircons.build(root, box, mats.monoblocWhite);
   grates.build(root, box, mats.darkSteel, false);
   tanks.build(root, new THREE.CylinderGeometry(0.55, 0.55, 1.05, 14), mats.plasticBlue);
   tankLegs.build(root, box, mats.darkSteel);

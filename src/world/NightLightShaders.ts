@@ -74,6 +74,10 @@ export function createJalousieMaterial(shopCounter = false): THREE.ShaderMateria
           // Wooden outer frame and centre mullion.
           vec2 q = min(uv, 1.0 - uv);
           float frame = max(1.0 - step(0.07, min(q.x, q.y)), 1.0 - step(0.028, abs(uv.x - 0.5)));
+          // Just over half the rooms are dark: dim glass with a faint moonlit sheen.
+          float lit = step(0.45, fract(vSeed * 7.31));
+          vec3 darkGlass = vec3(0.006, 0.008, 0.010) * (0.6 + slat) + vec3(0.016, 0.02, 0.025) * lip;
+          col = mix(darkGlass, col * (0.5 + 0.5 * fract(vSeed * 13.7)), lit);
           col = mix(col, vec3(0.055, 0.03, 0.016) * (0.8 + 0.4 * hash(floor(uv.y * 60.0))), frame);
         #endif
 
