@@ -50,11 +50,9 @@ No corner card, no background fill, no permanent keybind wall.
 - **Top-Right Clock (`#hud-clock`):**
   - Floating minimal time: `11:55 PM` (drop `DEC 31 ·`).
   - Warm ivory at `72%` opacity. At midnight, softly shifts to `--accent-gold` (`12:00 AM · 2027`, no emoji).
-- **Bottom-Center Firecracker Tray (`#hud-corner`):**
-  - **Item Name + Dot:** Active variant name, one `5px` category dot (`--accent-ember` for *Paputok*, `--accent-pailaw` for *Pailaw*), and `4px` variant pips for multi-variant slots.
-  - **Auto-Fading Control Whisper (`#hud-hints`):** One line such as `LMB Toss · RMB Place · R Baby Rocket`, shown for **3.5 seconds** after each switch. `R` names the variant it switches to.
-  - **Tray (`#hud-tray`):** Six borderless `24px` icons with their number keys. The active one is gold and raised. It rests at `55%` opacity and brightens for 3.5 seconds after each switch.
-  - **Learning State (`.learning`):** New players also see the control whisper, every firecracker's name and `1–6 or scroll to switch`. They fade away after the player has switched twice.
+- **Bottom-Center Firecracker Icons (`#hud-corner`):**
+  - Six borderless `24px` icons in slot order, each showing its slot's current variant. No names, numbers or hints.
+  - The equipped one is `--accent-gold` and raised `3px`; the others rest at `45%` opacity.
 - **Crosshair (`#crosshair`) & Context Prompt (`#context-prompt`):**
   - **Default:** Minimal `3px` warm-ivory dot (`opacity: 0.72`) with soft shadow.
   - **Interactive / Cooking State:** Smoothly expands a `14px` hairline `--accent-ember` ring around the dot when hovering an interactive target (bottle / unlit fuse) or cooking a fuse.

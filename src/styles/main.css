@@ -128,130 +128,27 @@ body {
 #hud-corner {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: 24px;
   transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
+  gap: 20px;
   z-index: 15;
   pointer-events: none;
-  text-shadow: var(--text-shadow-hud);
   transition: opacity 550ms ease;
 }
 
-.hud-equipped {
+.tray-icon {
   display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-#hud-item-name {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.015em;
   color: var(--ink-primary);
-}
-
-.hud-cat-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent-ember);
-  box-shadow: 0 0 8px rgba(255, 122, 51, 0.75);
-}
-
-.hud-cat-dot.pailaw {
-  background: var(--accent-pailaw);
-  box-shadow: 0 0 8px rgba(116, 228, 181, 0.7);
-}
-
-/* Six borderless icons. Quiet during play, bright for a moment after each switch. */
-.hud-tray {
-  display: flex;
-  margin-top: 4px;
-  opacity: 0.55;
-  transition: opacity 550ms ease;
-}
-
-#hud-corner.awake .hud-tray,
-#hud-corner.learning .hud-tray {
-  opacity: 1;
-  transition-duration: 120ms;
-}
-
-.tray-slot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  width: 44px;
-  color: var(--ink-muted);
-  transition: color 140ms ease, transform 140ms ease, width 400ms ease;
-}
-
-.learning .tray-slot:not(.active) {
-  color: rgba(246, 239, 226, 0.8);
-}
-
-.learning .tray-slot {
-  width: clamp(52px, 15vw, 74px);
-}
-
-.tray-slot svg {
+  opacity: 0.45;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.9));
+  transition: color 140ms ease, opacity 140ms ease, transform 140ms ease;
 }
 
-.tray-slot.active {
+.tray-icon.active {
   color: var(--accent-gold);
+  opacity: 1;
   transform: translateY(-3px);
-}
-
-.tray-key {
-  font-size: 10px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.tray-name {
-  max-height: 0;
-  overflow: hidden;
-  font-size: 10.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 400ms ease, max-height 400ms ease;
-}
-
-.learning .tray-name {
-  max-height: 16px;
-  opacity: 1;
-}
-
-.hud-coach {
-  max-height: 0;
-  overflow: hidden;
-  font-size: 11.5px;
-  letter-spacing: 0.04em;
-  color: var(--ink-muted);
-  opacity: 0;
-  transition: opacity 400ms ease, max-height 400ms ease;
-}
-
-.learning .hud-coach {
-  max-height: 18px;
-  opacity: 1;
-}
-
-.hud-coach b {
-  font-weight: 600;
-  color: var(--ink-primary);
-}
-
-.hud-variant-pips {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .variant-pip {
@@ -265,20 +162,6 @@ body {
 .variant-pip.active {
   background: var(--accent-gold);
   transform: scale(1.25);
-}
-
-.hud-hints {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.05em;
-  color: var(--ink-muted);
-  opacity: 0;
-  transition: opacity 550ms ease;
-}
-
-.learning .hud-hints,
-.hud-hints.visible {
-  opacity: 0.88;
 }
 
 /* Ultra-Bare Cinema Fallback Mode */
