@@ -473,7 +473,7 @@ export function buildBarangayEnvironment(
     drum.position.set(-23.5 + (d % 2) * 0.65, 0.46, 1.7 + d * 0.72);
     root.add(drum);
   }
-  physics.addStaticBox(new THREE.Vector3(-23.4, 1.3, 0.8), new THREE.Vector3(1.4, 1.3, 6.2));
+  physics.addStaticBox(new THREE.Vector3(-23.4, 1.3, 0.15), new THREE.Vector3(1.4, 1.3, 5.55));
 
   // East Choke (x = +23.4, z = 0.8): Locked Steel Barangay Curfew Swing Gate
   const gateBars: THREE.BufferGeometry[] = [];

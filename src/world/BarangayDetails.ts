@@ -122,6 +122,29 @@ export function buildBarangayDetails(
     physics.addStaticBox(new THREE.Vector3(x, 0.05, z), new THREE.Vector3(sx / 2, 0.08, sz / 2));
   }
 
+  // Block walls that close the neighbourhood wherever houses leave a gap to the outside. The smoke
+  // test walks the whole map, so it fails if one goes missing.
+  const blockWalls = new Instances();
+  const perimeter: Array<[number, number, number, number]> = [
+    // from x, z to x, z
+    [-29, -21.5, -29, -15.9], // estero bank, west end
+    [29, -21.5, 29, -15.8], // estero bank, east end
+    [-31, 5.75, -24, 5.75], // vacant lot, behind the tricycle and water drums
+    [-31, 5.65, -31, 22.5], // vacant lot, west side
+    [-31, 22.4, -23.9, 22.4], // vacant lot, south side
+    [-12.1, 22.5, -10.85, 22.5], // gaps between the south row houses
+    [0.45, 22.5, 1.65, 22.5],
+    [12.85, 22.5, 13.85, 22.5],
+    [25, 12.4, 25, 22.5], // back lots, east end
+  ];
+  for (const [x0, z0, x1, z1] of perimeter) {
+    const [x, z] = [(x0 + x1) / 2, (z0 + z1) / 2];
+    const [sx, sz] = [Math.max(0.16, x1 - x0), Math.max(0.16, z1 - z0)];
+    blockWalls.add(x, 1.15, z, sx, 2.3, sz);
+    concrete.add(x, 2.34, z, sx + 0.08, 0.09, sz + 0.08);
+    physics.addStaticBox(new THREE.Vector3(x, 1.5, z), new THREE.Vector3(sx / 2, 1.5, sz / 2));
+  }
+
   houses.forEach((h, index) => {
     const cos = Math.cos(h.rotY);
     const sin = Math.sin(h.rotY);
@@ -227,6 +250,7 @@ export function buildBarangayDetails(
   for (let d = 0; d < 4; d++) contacts.add(-23.5 + (d % 2) * 0.65, 0.014 + d * 0.0005, 1.7 + d * 0.72, 0.95, 1, 0.95);
 
   concrete.build(root, box, mats.concreteCurb);
+  blockWalls.build(root, box, mats.chb);
   frames.build(root, box, mats.darkSteel);
   doors.build(root, box, mats.wood, false);
   const pipeMat = mats.monoblocWhite;

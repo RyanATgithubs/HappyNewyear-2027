@@ -132,6 +132,46 @@ async function main() {
       await page.screenshot({ path: path.join(ROOT, 'test-results', file) });
     };
 
+    // 0. Walk the whole map: the player must never get out between the houses.
+    const reach = await page.evaluate(() => {
+      const physics = window.__SALUBONG_APP__.physics;
+      const step = 0.2;
+      const upright = { x: 0, y: 0, z: 0, w: 1 };
+      const blocked = (x, z) => {
+        let hit = false;
+        // Slightly above standing height, so curbs and crates the player can step on do not count.
+        physics.world.intersectionsWithShape({ x, y: 1.17, z }, upright, physics.playerCollider.shape, (c) => {
+          const body = c.parent();
+          hit = !body || body.isFixed();
+          return !hit;
+        });
+        return hit;
+      };
+      const spawn = physics.playerBody.translation();
+      const queue = [[Math.round(spawn.x / step), Math.round(spawn.z / step)]];
+      const seen = new Set([queue[0].join()]);
+      const box = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+      for (let n = 0; n < queue.length; n++) {
+        const [i, j] = queue[n];
+        for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+          const [x, z] = [a * step, b * step];
+          if (Math.abs(x) > 40 || Math.abs(z) > 40 || seen.has(`${a},${b}`) || blocked(x, z)) continue;
+          seen.add(`${a},${b}`);
+          queue.push([a, b]);
+          box.minX = Math.min(box.minX, x);
+          box.maxX = Math.max(box.maxX, x);
+          box.minZ = Math.min(box.minZ, z);
+          box.maxZ = Math.max(box.maxZ, z);
+        }
+      }
+      return { ...box, areaM2: Math.round(seen.size * step * step) };
+    });
+    console.log('[smoke] Reachable area:', reach);
+    if (reach.minX < -31 || reach.maxX > 29 || reach.minZ < -21.6 || reach.maxZ > 22.5) {
+      throw new Error('The player can walk out of the neighbourhood: a perimeter wall has a gap.');
+    }
+    if (reach.areaM2 < 700) throw new Error(`Only ${reach.areaM2} m2 is reachable: something blocks the streets.`);
+
     // 1. Frame the Sari-Sari Store, Parols, Fountain, Katol & Luces!
     await page.evaluate(() => {
       const app = window.__SALUBONG_APP__;
