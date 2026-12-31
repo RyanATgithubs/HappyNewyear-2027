@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Salubong 2027 — Filipino New Year Firecracker Sandbox</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='28' fill='%23ff6a2b'/><polygon points='32,8 39,24 56,24 42,35 47,52 32,42 17,52 22,35 8,24 25,24' fill='%23ffd875'/></svg>" />
+    <meta name="description" content="First-person realistic Filipino New Year's Eve (Media Noche) firecracker and pyrotechnic browser game." />
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body data-ui-mode="minimal">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Minimal Center Crosshair -->
+    <div id="crosshair" class="hidden" aria-hidden="true">
+      <div class="crosshair-ring"></div>
+      <div class="crosshair-dot"></div>
+    </div>
+
+    <!-- Borderless Context Interaction Prompt -->
+    <div id="context-prompt" class="hidden"></div>
+
+    <!-- Top-Right Minimal Clock -->
+    <div id="hud-clock" class="hidden">
+      <span id="hud-time">11:55 PM</span>
+    </div>
+
+    <!-- Bottom-Right Whisper-Quiet Active Item HUD -->
+    <div id="hud-corner" class="hidden">
+      <div class="hud-equipped">
+        <span class="hud-variant-pips hidden" id="hud-variant-pips" aria-hidden="true"></span>
+        <strong id="hud-item-name">Kwitis</strong>
+        <span class="hud-cat-dot" id="hud-category" aria-hidden="true"></span>
+        <span class="hud-icon-wrap" id="hud-item-icon" aria-hidden="true"></span>
+      </div>
+      <div class="hud-hints" id="hud-hints"></div>
+    </div>
+
+    <!-- F3 Resource & Performance Budget Monitor -->
+    <div id="perf-hud" class="hidden"></div>
+
+    <!-- Pointer-Lock Open Translucent 6-Wedge Radial Wheel -->
+    <div id="radial-wheel-overlay" class="hidden" aria-label="Firecracker Selector Wheel">
+      <div class="wheel-container">
+        <svg id="wheel-svg" viewBox="-210 -210 420 420" width="420" height="420"></svg>
+        <div class="wheel-center-info">
+          <div class="wheel-center-title" id="wheel-center-title">Kwitis</div>
+          <div class="wheel-center-cat" id="wheel-center-cat">PAPUTOK</div>
+          <div class="wheel-center-variant hidden" id="wheel-center-variant">
+            <span class="wheel-variant-pips" id="wheel-center-pips"></span>
+            <span>R · Flip</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live-Street Atmospheric Loading & Pause Overlay -->
+    <div id="modal-overlay">
+      <div class="overlay-stack">
+        <div class="overlay-eyebrow">11:55 PM · MEDIA NOCHE</div>
+        <h1 class="overlay-title">Salubong <span>2027</span></h1>
+
+        <div id="loading-section">
+          <div class="progress-track">
+            <div id="loading-bar" class="progress-fill" style="width: 4%"></div>
+          </div>
+          <div id="loading-status" class="loading-status">Initializing engine…</div>
+        </div>
+
+        <div id="enter-section" class="hidden">
+          <button id="btn-enter" class="btn-primary">Enter Street</button>
+          <div class="settings-list">
+            <label>
+              <span>Graphics</span>
+              <select id="select-tier">
+                <option value="auto" selected>Auto (60 FPS)</option>
+                <option value="high">High (2K)</option>
+                <option value="medium">Medium (1K)</option>
+              </select>
+            </label>
+            <label>
+              <span>Volume</span>
+              <input id="range-volume" type="range" min="0" max="100" value="80" />
+            </label>
+            <label>
+              <span>Sensitivity</span>
+              <input id="range-sens" type="range" min="20" max="200" value="100" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay-controls-bar">
+        WASD Move · Q Wheel · 1–6 Equip · R Flip · LMB Light · RMB Place · F Katol
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
