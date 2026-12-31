@@ -50,15 +50,11 @@ No corner card, no background fill, no permanent keybind wall.
 - **Top-Right Clock (`#hud-clock`):**
   - Floating minimal time: `11:55 PM` (drop `DEC 31 ·`).
   - Warm ivory at `72%` opacity. At midnight, softly shifts to `--accent-gold` (`12:00 AM · 2027`, no emoji).
-- **Bottom-Right Equipped Item (`#hud-corner`):**
-  - Single borderless row, right-aligned:
-    - **Icon:** `20px` minimalist SVG silhouette of the equipped firecracker.
-    - **Name:** Short name only (`Kwitis`, `Baby Rocket`, `El Diablo`, `Bawang`, `Triangulo`, `Sinturon`, `Fountain`, `Luces`).
-    - **Category & Variant Indicator:** One `5px` glowing dot (`--accent-ember` for *Paputok*, `--accent-pailaw` for *Pailaw*). For multi-variant slots, render tiny `4px` variant pips (`● ○` or `● ○ ○`) instead of `[R] 1/2`.
-  - **Auto-Fading Control Whisper (`#hud-hints`):**
-    - One compact hairline below the item name (e.g., `LMB Light · RMB Bote · R Flip`).
-    - Appears at `80%` opacity for **3.5 seconds** when equipping a new item or flipping a variant, then smoothly fades to `0%` opacity (`transition: opacity 600ms ease`).
-    - Also gently fades in while the radial wheel is closed right after a selection.
+- **Bottom-Center Firecracker Tray (`#hud-corner`):**
+  - **Item Name + Dot:** Active variant name, one `5px` category dot (`--accent-ember` for *Paputok*, `--accent-pailaw` for *Pailaw*), and `4px` variant pips for multi-variant slots.
+  - **Auto-Fading Control Whisper (`#hud-hints`):** One line such as `LMB Toss · RMB Place · R Baby Rocket`, shown for **3.5 seconds** after each switch. `R` names the variant it switches to.
+  - **Tray (`#hud-tray`):** Six borderless `24px` icons with their number keys. The active one is gold and raised. It rests at `55%` opacity and brightens for 3.5 seconds after each switch.
+  - **Learning State (`.learning`):** New players also see the control whisper, every firecracker's name and `1–6 or scroll to switch`. They fade away after the player has switched twice.
 - **Crosshair (`#crosshair`) & Context Prompt (`#context-prompt`):**
   - **Default:** Minimal `3px` warm-ivory dot (`opacity: 0.72`) with soft shadow.
   - **Interactive / Cooking State:** Smoothly expands a `14px` hairline `--accent-ember` ring around the dot when hovering an interactive target (bottle / unlit fuse) or cooking a fuse.
@@ -121,7 +117,7 @@ No centered rounded SaaS modal box. Let the live rain-dampened street show throu
     - **Primary Button (`#btn-enter`):** Sleek full-width button with `1px` `--accent-gold` hairline border, warm translucent fill, crisp ivory text (`Enter Street` on start, `Resume` on pause). Subtle warm gold wash on hover.
     - **Minimal Settings Rows:** Clean label + compact control (`Graphics`, `Volume`, `Sensitivity`) with thin hairline range sliders and borderless dark-warm `<select>`.
     - **Footer Controls Line:** One quiet, low-contrast single line at the bottom of the screen:
-      `WASD Move · Q Wheel · 1–6 Equip · R Flip · LMB Light · RMB Place · F Katol`
+      `WASD Move · 1–6 or Scroll Switch Firecracker · R Variant · LMB Light · RMB Place`
 
 ---
 

@@ -228,6 +228,7 @@ export function computeRadialWedgeSelection(
 export class RadialWheelHud {
   public isOpen = false;
   private activeSlot = 0;
+  private slotBeforeWheel = 0;
   private variantIndices = [0, 0, 0, 0, 0, 0];
   private vx = 0;
   private vy = 0;
@@ -243,7 +244,11 @@ export class RadialWheelHud {
   private hudClockEl: HTMLElement | null;
   private hudCornerCatEl: HTMLElement;
   private hudCornerNameEl: HTMLElement;
-  private hudCornerIconEl: HTMLElement;
+  private trayEl: HTMLElement;
+  private trayIcons: HTMLElement[] = [];
+  private trayNames: HTMLElement[] = [];
+  /** How many more switches before the tray stops explaining itself. */
+  private switchesToLearn = 2;
   private hudCornerPipsEl: HTMLElement;
   private hudHintsEl: HTMLElement;
 
@@ -276,11 +281,12 @@ export class RadialWheelHud {
     this.hudClockEl = document.getElementById('hud-clock');
     this.hudCornerCatEl = document.getElementById('hud-category')!;
     this.hudCornerNameEl = document.getElementById('hud-item-name')!;
-    this.hudCornerIconEl = document.getElementById('hud-item-icon')!;
+    this.trayEl = document.getElementById('hud-tray')!;
     this.hudCornerPipsEl = document.getElementById('hud-variant-pips')!;
     this.hudHintsEl = document.getElementById('hud-hints')!;
 
     this.buildSvgWedges();
+    this.buildTray();
     this.refreshCornerHud(true);
 
     window.addEventListener('keydown', this.onKeyDown);
@@ -321,6 +327,7 @@ export class RadialWheelHud {
   private openWheel(): void {
     if (this.isOpen) return;
     this.isOpen = true;
+    this.slotBeforeWheel = this.activeSlot;
     this.vx = 0;
     this.vy = 0;
     this.overlayEl.classList.remove('hidden');
@@ -330,9 +337,33 @@ export class RadialWheelHud {
   private closeWheel(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    if (this.activeSlot !== this.slotBeforeWheel) this.noteSwitch();
     this.overlayEl.classList.add('hidden');
     this.refreshCornerHud(true);
     this.onEquipChange(this.getCurrentVariant(), this.activeSlot);
+  }
+
+  private buildTray(): void {
+    const add = (parent: HTMLElement, className: string, text = ''): HTMLElement => {
+      const el = document.createElement('span');
+      el.className = className;
+      el.textContent = text;
+      parent.appendChild(el);
+      return el;
+    };
+    for (const wedge of WHEEL_WEDGES) {
+      const slot = add(this.trayEl, 'tray-slot');
+      this.trayIcons.push(add(slot, 'tray-icon'));
+      add(slot, 'tray-key', wedge.hotkey);
+      this.trayNames.push(add(slot, 'tray-name'));
+    }
+  }
+
+  /** Once the player has switched by themselves a couple of times, drop the names and how-to line. */
+  private noteSwitch(): void {
+    if (this.switchesToLearn > 0 && --this.switchesToLearn === 0) {
+      window.setTimeout(() => this.hudCornerEl.classList.remove('learning'), 1800);
+    }
   }
 
   private buildSvgWedges(): void {
@@ -495,7 +526,12 @@ export class RadialWheelHud {
 
     this.hudCornerCatEl.classList.toggle('pailaw', cur.tagalogTag === 'PAILAW');
     this.hudCornerNameEl.textContent = cur.name;
-    this.hudCornerIconEl.innerHTML = renderFirecrackerIconSvg(cur.id, 19);
+    WHEEL_WEDGES.forEach((wedge, i) => {
+      const shown = wedge.variants[this.variantIndices[i] % wedge.variants.length];
+      this.trayIcons[i].innerHTML = renderFirecrackerIconSvg(shown.id, 24);
+      this.trayNames[i].textContent = shown.shortName;
+      this.trayIcons[i].parentElement!.classList.toggle('active', i === this.activeSlot);
+    });
 
     if (curWedge.variants.length > 1) {
       this.hudCornerPipsEl.innerHTML = this.renderVariantPipsHtml(curWedge.variants.length, vIdx);
@@ -506,15 +542,18 @@ export class RadialWheelHud {
 
     const parts = [`LMB ${cur.hintLmb}`, `RMB ${cur.hintRmb}`];
     if (curWedge.variants.length > 1) {
-      parts.push('R Flip');
+      const next = curWedge.variants[(vIdx + 1) % curWedge.variants.length];
+      parts.push(`R ${next.name.split(' · ').pop()}`);
     }
     this.hudHintsEl.textContent = parts.join('  ·  ');
 
     if (showHintsBriefly) {
       this.hudHintsEl.classList.add('visible');
+      this.hudCornerEl.classList.add('awake');
       if (this.hintFadeTimer !== null) window.clearTimeout(this.hintFadeTimer);
       this.hintFadeTimer = window.setTimeout(() => {
         this.hudHintsEl.classList.remove('visible');
+        this.hudCornerEl.classList.remove('awake');
         this.hintFadeTimer = null;
       }, 3500);
 
@@ -545,6 +584,7 @@ export class RadialWheelHud {
     if (!e.repeat && e.code.startsWith('Digit')) {
       const num = Number(e.code.slice(5));
       if (num >= 1 && num <= 6) {
+        if (num - 1 !== this.activeSlot) this.noteSwitch();
         this.selectSlot(num - 1, true);
         this.onTickSound?.();
       }
@@ -579,6 +619,7 @@ export class RadialWheelHud {
   private onMouseWheel = (e: WheelEvent): void => {
     if (Math.abs(e.deltaY) < 4) return;
     const dir = e.deltaY > 0 ? 1 : -1;
+    this.noteSwitch();
     this.selectSlot(this.activeSlot + dir, false);
     this.onTickSound?.();
   };

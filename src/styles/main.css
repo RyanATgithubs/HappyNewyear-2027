@@ -127,11 +127,12 @@ body {
 
 #hud-corner {
   position: fixed;
-  right: 26px;
-  bottom: 22px;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   gap: 5px;
   z-index: 15;
   pointer-events: none;
@@ -165,20 +166,92 @@ body {
   box-shadow: 0 0 8px rgba(116, 228, 181, 0.7);
 }
 
-.hud-icon-wrap {
-  display: inline-flex;
+/* Six borderless icons. Quiet during play, bright for a moment after each switch. */
+.hud-tray {
+  display: flex;
+  margin-top: 4px;
+  opacity: 0.55;
+  transition: opacity 550ms ease;
+}
+
+#hud-corner.awake .hud-tray,
+#hud-corner.learning .hud-tray {
+  opacity: 1;
+  transition-duration: 120ms;
+}
+
+.tray-slot {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: 3px;
+  width: 44px;
+  color: var(--ink-muted);
+  transition: color 140ms ease, transform 140ms ease, width 400ms ease;
+}
+
+.learning .tray-slot:not(.active) {
+  color: rgba(246, 239, 226, 0.8);
+}
+
+.learning .tray-slot {
+  width: clamp(52px, 15vw, 74px);
+}
+
+.tray-slot svg {
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.9));
+}
+
+.tray-slot.active {
+  color: var(--accent-gold);
+  transform: translateY(-3px);
+}
+
+.tray-key {
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tray-name {
+  max-height: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 400ms ease, max-height 400ms ease;
+}
+
+.learning .tray-name {
+  max-height: 16px;
+  opacity: 1;
+}
+
+.hud-coach {
+  max-height: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  opacity: 0;
+  transition: opacity 400ms ease, max-height 400ms ease;
+}
+
+.learning .hud-coach {
+  max-height: 18px;
+  opacity: 1;
+}
+
+.hud-coach b {
+  font-weight: 600;
   color: var(--ink-primary);
-  opacity: 0.9;
-  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.85));
 }
 
 .hud-variant-pips {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-right: 2px;
 }
 
 .variant-pip {
@@ -203,6 +276,7 @@ body {
   transition: opacity 550ms ease;
 }
 
+.learning .hud-hints,
 .hud-hints.visible {
   opacity: 0.88;
 }
