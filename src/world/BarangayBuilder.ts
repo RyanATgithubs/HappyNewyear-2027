@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GraphicsTierConfig } from '../config/GraphicsTier';
-import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import type { PhysicsWorld, PropKind } from '../physics/PhysicsWorld';
 import type { RocketsSystem } from '../weapons/items/RocketsItem';
 import type { BarangayMaterialPalette } from './BarangayMaterials';
 import type { PyroLightPool } from '../rendering/PyroLightPool';
@@ -689,10 +689,67 @@ export function buildBarangayEnvironment(
   const canMat = mats.tinCan;
 
   // Pyramid of 6 tin cans on a wooden crate near the court + loose cans along curbs for Bawang blasting!
-  const crateMesh = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.46, 0.55), mats.wood);
-  crateMesh.position.set(-3.8, 0.23, -3.2);
-  root.add(crateMesh);
-  physics.addStaticBox(new THREE.Vector3(-3.8, 0.23, -3.2), new THREE.Vector3(0.375, 0.23, 0.275));
+  // Crates, drums, tires and a basketball are loose too: aim a firecracker at one and it moves.
+  const addProp = (
+    kind: PropKind,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    collider: RAPIER.ColliderDesc,
+    massKg: number,
+    spots: Array<[number, number, number]>,
+  ) => {
+    for (const [x, y, z] of spots) {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+      // Descriptors are read when the collider is made, so one can serve every copy.
+      physics.registerDynamicProp(kind, mesh, collider, massKg);
+    }
+  };
+  // The wall wood is textured in world space, which would slide across a moving crate.
+  const crateMat = new THREE.MeshStandardMaterial({
+    map: mats.wood.map,
+    normalMap: mats.wood.normalMap,
+    roughness: 0.85,
+    color: 0xc4ab88,
+  });
+  pyroLights.injectMaterial(crateMat, 'crate');
+  addProp(
+    'crate',
+    new THREE.BoxGeometry(0.75, 0.46, 0.55),
+    crateMat,
+    RAPIER.ColliderDesc.cuboid(0.375, 0.23, 0.275).setFriction(0.6).setRestitution(0.1),
+    5,
+    [[-3.8, 0.23, -3.2], [5.6, 0.23, -4.6], [5.6, 0.69, -4.6], [-9.0, 0.23, 2.6]],
+  );
+  addProp(
+    'drum',
+    new THREE.CylinderGeometry(0.29, 0.29, 0.92, 18),
+    mats.plasticBlue,
+    RAPIER.ColliderDesc.cylinder(0.46, 0.29).setFriction(0.5).setRestitution(0.25),
+    7,
+    [[-6.6, 0.46, -8.4], [13.2, 0.46, 2.9], [13.9, 0.46, 3.3]],
+  );
+  addProp(
+    'tire',
+    tireGeo,
+    mats.rubberTire,
+    RAPIER.ColliderDesc.cylinder(0.11, 0.43).setFriction(0.8).setRestitution(0.45),
+    6,
+    [[-10.6, 0.11, 0.2], [-10.6, 0.33, 0.2], [2.6, 0.11, -11.5]],
+  );
+  const ballMat = new THREE.MeshStandardMaterial({ color: 0xc4581c, roughness: 0.75 });
+  pyroLights.injectMaterial(ballMat, 'ball');
+  addProp(
+    'ball',
+    new THREE.SphereGeometry(0.12, 20, 14),
+    ballMat,
+    RAPIER.ColliderDesc.ball(0.12).setFriction(0.6).setRestitution(0.72),
+    0.6,
+    [[1.6, 0.12, -9.4]],
+  );
 
   const canSpots: Array<[number, number, number]> = [
     // 3-2-1 Tin Can Pyramid atop crate (-3.8, 0.46, -3.2)
@@ -870,6 +927,8 @@ export function buildBarangayEnvironment(
       shopMat.dispose();
       rimMat.dispose();
       trikePaint.dispose();
+      crateMat.dispose();
+      ballMat.dispose();
       courtTex.dispose();
       courtMat.dispose();
       parolGeo.dispose();

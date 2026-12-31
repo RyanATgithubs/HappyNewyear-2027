@@ -1,9 +1,34 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
 
+export type PropKind = 'can' | 'chair' | 'bottle' | 'crate' | 'drum' | 'tire' | 'ball';
+
+/** Air drag on thrown firecrackers, shared with the throw solver so aimed throws land on target. */
+export const CRACKER_DRAG = 0.22;
+
+/**
+ * Launch velocity that carries a thrown cracker from `from` to `to` in `time` seconds, allowing for
+ * gravity and Rapier's linear damping.
+ */
+export function solveThrow(from: THREE.Vector3, to: THREE.Vector3, time: number): THREE.Vector3 {
+  const k = CRACKER_DRAG;
+  const reach = (1 - Math.exp(-k * time)) / k;
+  const g = 9.81;
+  return new THREE.Vector3(
+    (to.x - from.x) / reach,
+    (to.y - from.y + (g * time) / k) / reach - g / k,
+    (to.z - from.z) / reach,
+  );
+}
+
+/** Speed (m/s) a blast gives a prop right beside it. Heavy props move less than light ones. */
+export function blastSpeed(peakSpeed: number, massKg: number): number {
+  return peakSpeed * Math.sqrt(0.5 / (0.5 + massKg));
+}
+
 export interface DynamicPropEntry {
   id: number;
-  kind: 'can' | 'chair' | 'bottle';
+  kind: PropKind;
   body: RAPIER.RigidBody;
   mesh: THREE.Object3D;
   /** For launch bottles: whether a rocket can currently slot into this bottle */
@@ -127,7 +152,7 @@ export class PhysicsWorld {
       .setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w })
       .setLinearDamping(linearDamping)
       .setAngularDamping(angularDamping)
-      .setCcdEnabled(kind === 'can' || kind === 'bottle');
+      .setCcdEnabled(kind === 'can' || kind === 'bottle' || kind === 'ball');
 
     const body = this.world.createRigidBody(bodyDesc);
     colliderDesc.setMass(massKg);
@@ -158,7 +183,7 @@ export class PhysicsWorld {
       .setTranslation(origin.x, origin.y, origin.z)
       .setLinvel(velocity.x, velocity.y, velocity.z)
       .setAngvel({ x: angularVel.x, y: angularVel.y, z: angularVel.z })
-      .setLinearDamping(0.22)
+      .setLinearDamping(CRACKER_DRAG)
       .setAngularDamping(0.55)
       .setCcdEnabled(true);
 
@@ -179,46 +204,41 @@ export class PhysicsWorld {
 
   /**
    * Applies a concussive radial explosion shockwave to all nearby dynamic street props
-   * (launching tin cans skyward, tipping bottles, and skidding monobloc chairs).
+   * (launching tin cans skyward, tipping bottles, and skidding chairs and crates).
+   * Distance is measured to the prop's surface, and walls shield what is behind them.
    */
-  public applyExplosionImpulse(
-    origin: THREE.Vector3,
-    radius: number,
-    peakImpulseNs: number,
-  ): number {
+  public applyExplosionImpulse(origin: THREE.Vector3, radius: number, peakSpeed: number): number {
     let hitCount = 0;
-    const radiusSq = radius * radius;
 
-    for (let i = 0; i < this.props.length; i++) {
-      const prop = this.props[i];
-      const t = prop.body.translation();
-      const dx = t.x - origin.x;
-      const dy = t.y - origin.y;
-      const dz = t.z - origin.z;
-      const distSq = dx * dx + dy * dy + dz * dz;
-      if (distSq > radiusSq) continue;
+    for (const prop of this.props) {
+      const centre = prop.body.worldCom();
+      const dx = centre.x - origin.x;
+      const dy = centre.y - origin.y;
+      const dz = centre.z - origin.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > radius + 1) continue;
+      const gap = this.distanceToProp(prop, origin);
+      if (gap > radius) continue;
 
-      const dist = Math.sqrt(distSq);
-      const falloff = Math.pow(1 - dist / radius, 1.6);
+      let push = blastSpeed(peakSpeed, prop.body.mass()) * Math.pow(1 - gap / radius, 1.6);
+      if (this.isShielded(origin, centre)) push *= 0.15;
+      if (push < 0.05) continue;
+
+      // Bias the push upward so cans beside a Bawang leap into the air.
       const invLen = 1 / Math.max(0.08, dist);
-
-      // Bias impulse upward so cans under/beside a Bawang launch dramatically into the air!
       const dirX = dx * invLen;
-      const dirY = Math.max(0.45, dy * invLen + 0.65);
+      const dirY = Math.max(0.4, dy * invLen + 0.5);
       const dirZ = dz * invLen;
-      const norm = 1 / Math.hypot(dirX, dirY, dirZ);
-      const mag = peakImpulseNs * falloff;
+      const impulse = (push * prop.body.mass()) / Math.hypot(dirX, dirY, dirZ);
 
-      prop.body.wakeUp();
-      prop.body.applyImpulse(
-        { x: dirX * norm * mag, y: dirY * norm * mag, z: dirZ * norm * mag },
-        true,
-      );
-      prop.body.applyTorqueImpulse(
+      // Pushing off-centre, on the side facing the blast, makes the prop tumble as it flies.
+      const size = Math.min(0.25, dist * 0.3);
+      prop.body.applyImpulseAtPoint(
+        { x: dirX * impulse, y: dirY * impulse, z: dirZ * impulse },
         {
-          x: (Math.random() - 0.5) * mag * 0.18,
-          y: (Math.random() - 0.5) * mag * 0.14,
-          z: (Math.random() - 0.5) * mag * 0.18,
+          x: centre.x + (Math.random() - 0.5) * size,
+          y: centre.y - size * 0.3,
+          z: centre.z + (Math.random() - 0.5) * size,
         },
         true,
       );
@@ -226,6 +246,69 @@ export class PhysicsWorld {
     }
 
     return hitCount;
+  }
+
+  /** True when a wall, not another prop, stands between a blast and a point. */
+  private isShielded(origin: THREE.Vector3, target: RAPIER.Vector): boolean {
+    // Lift the start off the pavement so the ground itself never counts as cover.
+    const from = { x: origin.x, y: origin.y + 0.12, z: origin.z };
+    const to = { x: target.x - from.x, y: target.y - from.y, z: target.z - from.z };
+    return (
+      this.world.castRay(new RAPIER.Ray(from, to), 0.95, false, RAPIER.QueryFilterFlags.ONLY_FIXED) !== null
+    );
+  }
+
+  /** Metres from a point to a prop's surface, or 0 inside it. */
+  public distanceToProp(prop: DynamicPropEntry, point: THREE.Vector3): number {
+    const hit = prop.body.collider(0).projectPoint({ x: point.x, y: point.y, z: point.z }, true);
+    return hit ? Math.hypot(hit.point.x - point.x, hit.point.y - point.y, hit.point.z - point.z) : Infinity;
+  }
+
+  /** The prop whose surface is within `margin` of a point, if any. */
+  public findPropTouching(point: THREE.Vector3, margin: number): DynamicPropEntry | null {
+    for (const prop of this.props) {
+      const c = prop.body.worldCom();
+      if (Math.hypot(c.x - point.x, c.y - point.y, c.z - point.z) > margin + 1) continue;
+      if (this.distanceToProp(prop, point) <= margin) return prop;
+    }
+    return null;
+  }
+
+  public propCentre(prop: DynamicPropEntry): THREE.Vector3 {
+    const c = prop.body.worldCom();
+    return new THREE.Vector3(c.x, c.y, c.z);
+  }
+
+  /**
+   * Finds the prop under the crosshair. Small props get a little forgiveness, but only when nothing
+   * blocks the view of them.
+   */
+  public findAimedProp(origin: THREE.Vector3, dir: THREE.Vector3, maxDist = 26): DynamicPropEntry | null {
+    const direct = this.raycastSurface(origin, dir, maxDist);
+    const directProp = direct && this.propForCollider(direct.collider);
+    if (directProp) return directProp;
+
+    let best: DynamicPropEntry | null = null;
+    let bestMiss = 1;
+    const toProp = new THREE.Vector3();
+    for (const prop of this.props) {
+      toProp.copy(this.propCentre(prop)).sub(origin);
+      const along = toProp.dot(dir);
+      if (along < 0.4 || along > maxDist) continue;
+      const closest = origin.clone().addScaledVector(dir, along);
+      const miss = this.distanceToProp(prop, closest) / (0.08 + along * 0.014);
+      if (miss >= bestMiss) continue;
+      const seen = this.raycastSurface(origin, toProp.clone().normalize(), maxDist);
+      if (!seen || this.propForCollider(seen.collider) !== prop) continue;
+      bestMiss = miss;
+      best = prop;
+    }
+    return best;
+  }
+
+  public propForCollider(collider: RAPIER.Collider): DynamicPropEntry | null {
+    const body = collider.parent();
+    return body ? (this.props.find((p) => p.body.handle === body.handle) ?? null) : null;
   }
 
   public getProps(): readonly DynamicPropEntry[] {

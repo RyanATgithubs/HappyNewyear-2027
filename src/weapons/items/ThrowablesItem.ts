@@ -14,6 +14,9 @@ interface ActiveThrowable {
   fuseLit: boolean;
   fuseRemaining: number;
   lightId: number;
+  /** Seconds until an aimed throw should be on target, after which it stops rolling away. */
+  settleIn: number;
+  struckProp: boolean;
 }
 
 /**
@@ -115,6 +118,7 @@ export class ThrowablesSystem {
     fuseRemaining: number,
     physics: PhysicsWorld,
     vfx: PyroVfxManager,
+    flightTime = Infinity,
   ): void {
     const mesh = this.createCrackerMesh(kind);
     mesh.position.copy(origin);
@@ -143,6 +147,8 @@ export class ThrowablesSystem {
       fuseLit: true,
       fuseRemaining: Math.max(0.15, fuseRemaining),
       lightId,
+      settleIn: flightTime,
+      struckProp: false,
     });
   }
 
@@ -159,6 +165,8 @@ export class ThrowablesSystem {
       fuseLit: false,
       fuseRemaining: this.defaultFuseTime(kind),
       lightId: -1,
+      settleIn: Infinity,
+      struckProp: false,
     });
   }
 
@@ -224,6 +232,7 @@ export class ThrowablesSystem {
       if (!c.fuseLit) continue;
 
       c.fuseRemaining -= dt;
+      if (c.body) this.settleOnTarget(c, c.body, dt, physics);
       fuseJetDir.set(0.3, 0.9, 0.1).applyQuaternion(c.mesh.quaternion).normalize();
 
       if (Math.random() < 0.78) {
@@ -260,6 +269,23 @@ export class ThrowablesSystem {
         this.active[i] = this.active[this.active.length - 1];
         this.active.pop();
       }
+    }
+  }
+
+  /** Keeps a thrown cracker beside whatever it hits, so its blast lands on the thing aimed at. */
+  private settleOnTarget(c: ActiveThrowable, body: RAPIER.RigidBody, dt: number, physics: PhysicsWorld): void {
+    c.settleIn -= dt;
+    if (!c.struckProp && physics.findPropTouching(c.mesh.position, 0.09)) {
+      c.struckProp = true;
+      c.settleIn = 0;
+      const v = body.linvel();
+      body.setLinvel({ x: v.x * 0.1, y: Math.min(0, v.y * 0.1), z: v.z * 0.1 }, true);
+      // The knock jolts the fuse: a short beat, then the bang.
+      c.fuseRemaining = Math.min(c.fuseRemaining, 0.28);
+    }
+    if (c.settleIn <= 0 && body.linearDamping() < 1) {
+      body.setLinearDamping(2.6);
+      body.setAngularDamping(6);
     }
   }
 

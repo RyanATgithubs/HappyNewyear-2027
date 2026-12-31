@@ -107,24 +107,25 @@ export class GameApp {
       const dist = ev.position.distanceTo(this.pipeline.camera.position);
 
       if (ev.strength === 'heavy') {
-        this.physics.applyExplosionImpulse(ev.position, 5.2, 3.8);
+        this.physics.applyExplosionImpulse(ev.position, 5.2, 16);
         this.flora.triggerBlastShockwave(ev.position, 14.0, 1.9);
         const trauma = Math.max(0, 1 - dist / 18) * 0.85;
         this.fps.addCameraTrauma(trauma);
         this.pipeline.addBlastTrauma(trauma);
         this.pipeline.addSmokeHaze(0.00055);
       } else if (ev.strength === 'medium') {
-        this.physics.applyExplosionImpulse(ev.position, 3.0, 1.5);
+        this.physics.applyExplosionImpulse(ev.position, 3.0, 10);
         this.flora.triggerBlastShockwave(ev.position, 8.5, 1.15);
         const trauma = Math.max(0, 1 - dist / 11) * 0.38;
         this.fps.addCameraTrauma(trauma);
         this.pipeline.addBlastTrauma(trauma * 0.7);
         this.pipeline.addSmokeHaze(0.00022);
       } else if (ev.strength === 'mild') {
-        this.physics.applyExplosionImpulse(ev.position, 1.6, 0.45);
+        this.physics.applyExplosionImpulse(ev.position, 1.6, 6);
         this.flora.triggerBlastShockwave(ev.position, 4.5, 0.55);
         this.pipeline.addSmokeHaze(0.00008);
       } else if (ev.strength === 'aerial') {
+        this.physics.applyExplosionImpulse(ev.position, 5.0, 14);
         this.flora.triggerBlastShockwave(ev.position, 22.0, 0.85);
         const trauma = Math.max(0, 1 - dist / 55) * 0.32;
         this.fps.addCameraTrauma(trauma);

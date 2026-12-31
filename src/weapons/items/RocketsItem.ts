@@ -24,6 +24,8 @@ interface ActiveRocket {
   flightDuration: number;
   bottle: LaunchBottle | null;
   lightId: number;
+  /** Prop this rocket was aimed at. It flies straight and bursts on arrival. */
+  target: DynamicPropEntry | null;
 }
 
 /**
@@ -186,6 +188,7 @@ export class RocketsSystem {
       flightDuration: kind === 'kwitis' ? 1.38 + Math.random() * 0.22 : 0.65 + Math.random() * 0.15,
       bottle,
       lightId: -1,
+      target: null,
     };
 
     bottle.slottedRocket = entry;
@@ -213,7 +216,8 @@ export class RocketsSystem {
 
   /**
    * Direct hand-launch without a bottle:
-   * - Kwitis launches steeply skyward (78°..86°)
+   * - Aimed at a prop, either rocket flies straight at it and bursts on contact
+   * - Otherwise Kwitis launches steeply skyward (78°..86°)
    * - Baby Rocket flicks straight down the player's crosshair so it can zip & ricochet through alleys!
    */
   public handLaunch(
@@ -222,9 +226,10 @@ export class RocketsSystem {
     aimDir: THREE.Vector3,
     vfx: PyroVfxManager,
     sound: SoundEngine,
+    target: DynamicPropEntry | null = null,
   ): void {
     const dir = aimDir.clone().normalize();
-    if (kind === 'kwitis' && dir.y < 0.82) {
+    if (!target && kind === 'kwitis' && dir.y < 0.82) {
       dir.set(dir.x * 0.35, 0.94, dir.z * 0.35).normalize();
     }
 
@@ -244,6 +249,7 @@ export class RocketsSystem {
       wobblePhase: Math.random() * Math.PI * 2,
       flightDuration: kind === 'kwitis' ? 1.38 + Math.random() * 0.22 : 0.68 + Math.random() * 0.16,
       bottle: null,
+      target,
       lightId: vfx.lightPool.createPersistentLight(
         origin,
         new THREE.Color(1, 0.58, 0.2),
@@ -302,6 +308,8 @@ export class RocketsSystem {
           r.state = 'thrust';
           r.timer = 0;
           r.speed = r.kind === 'kwitis' ? 4.5 : 14.0;
+          // The prop may have moved while the fuse burned.
+          if (r.target) r.direction.copy(physics.propCentre(r.target)).sub(r.position).normalize();
           if (r.bottle) {
             sound.playBottleClink(r.position);
             r.bottle.slottedRocket = null;
@@ -336,7 +344,8 @@ export class RocketsSystem {
         perpB.crossVectors(r.direction, perpA).normalize();
 
         const wobbleFreq = r.kind === 'kwitis' ? 15.0 : 29.0;
-        const wobbleAmp = r.kind === 'kwitis' ? 0.045 : 0.26; // Baby Rocket corkscrews wildly!
+        // Baby Rocket corkscrews wildly, unless it was aimed at something.
+        const wobbleAmp = r.target ? 0.03 : r.kind === 'kwitis' ? 0.045 : 0.26;
         const phase = elapsed * wobbleFreq + r.wobblePhase;
 
         const stepDir = r.direction
@@ -350,7 +359,11 @@ export class RocketsSystem {
         // Wall / ground ricochet check (especially hilarious for Baby Rockets down narrow alleys!)
         const hit = physics.raycastSurface(r.position, stepDir, stepDist + 0.08);
         if (hit) {
-          if (r.kind === 'baby_rocket' && r.timer < r.flightDuration * 0.85) {
+          if (physics.propForCollider(hit.collider)) {
+            // Struck a prop: burst against it.
+            r.position.copy(hit.point).addScaledVector(hit.normal, 0.04);
+            r.timer = r.flightDuration + 1;
+          } else if (r.kind === 'baby_rocket' && r.timer < r.flightDuration * 0.85) {
             // Ricochet off alley wall / pavement!
             r.direction.copy(stepDir).reflect(hit.normal).normalize();
             r.position.copy(hit.point).addScaledVector(hit.normal, 0.05);
@@ -362,6 +375,7 @@ export class RocketsSystem {
         } else {
           r.position.addScaledVector(stepDir, stepDist);
         }
+        if (r.target && physics.distanceToProp(r.target, r.position) < 0.2) r.timer = r.flightDuration + 1;
 
         r.mesh.position.copy(r.position);
         r.mesh.quaternion.setFromUnitVectors(upRef, stepDir);

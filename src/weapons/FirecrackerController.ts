@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { FirstPersonController } from '../player/FirstPersonController';
-import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import { solveThrow, type DynamicPropEntry, type PhysicsWorld, type PropKind } from '../physics/PhysicsWorld';
 import type { SpecificFirecrackerId } from '../ui/RadialWheelHud';
 import type { LoadingAndSettingsHud } from '../ui/LoadingAndSettingsHud';
 import type { PyroVfxManager } from '../vfx/PyroVfxManager';
@@ -11,6 +11,16 @@ import { FountainSystem } from './items/FountainItem';
 import { ThrowablesSystem, type ThrowableCrackerKind } from './items/ThrowablesItem';
 import { RocketsSystem } from './items/RocketsItem';
 import { SinturonSystem } from './items/SinturonItem';
+
+const PROP_NAMES: Record<PropKind, string> = {
+  can: 'Lata',
+  chair: 'Monobloc',
+  bottle: 'Bote',
+  crate: 'Crate',
+  drum: 'Drum',
+  tire: 'Gulong',
+  ball: 'Bola',
+};
 
 /**
  * Coordinates the left-hand Katol igniter, right-hand equipped Filipino firecracker viewmodels,
@@ -208,7 +218,7 @@ export class FirecrackerController {
     this.fountains.update(dt, elapsed, this.vfx, this.sound);
     this.throwables.update(dt, this.camera.position, this.physics, this.vfx, this.sound);
     this.rockets.update(dt, elapsed, this.camera.position, this.physics, this.vfx, this.sound);
-    this.sinturon.update(dt, this.camera.position, this.vfx, this.sound);
+    this.sinturon.update(dt, this.camera.position, this.physics, this.vfx, this.sound);
 
     // Context interaction prompt when looking at an unlit fuse or glass launch bottle!
     this.updateContextPrompt(wheelOpen);
@@ -221,9 +231,10 @@ export class FirecrackerController {
       return;
     }
 
+    const aimed = this.canAimAtProps() ? this.findAimedProp() : null;
     if (this.isCooking) {
-      this.hud.setContextPrompt(null);
-      this.hud.setCrosshairState('cooking');
+      this.hud.setContextPrompt(aimed ? `Release · Throw at ${PROP_NAMES[aimed.kind]}` : null);
+      this.hud.setCrosshairState(aimed ? 'active' : 'cooking');
       return;
     }
 
@@ -255,8 +266,32 @@ export class FirecrackerController {
       }
     }
 
+    if (aimed) {
+      const verb = this.isRocketEquipped() ? 'LMB · Fire at' : 'Hold LMB · Throw at';
+      this.hud.setContextPrompt(`${verb} ${PROP_NAMES[aimed.kind]}`);
+      this.hud.setCrosshairState('active');
+      return;
+    }
+
     this.hud.setContextPrompt(null);
     this.hud.setCrosshairState('idle');
+  }
+
+  private isRocketEquipped(): boolean {
+    return this.equippedId === 'kwitis' || this.equippedId === 'baby_rocket';
+  }
+
+  private canAimAtProps(): boolean {
+    return (
+      this.isRocketEquipped() ||
+      this.equippedId === 'bawang' ||
+      this.equippedId === 'small_triangulo' ||
+      this.equippedId === 'el_diablo'
+    );
+  }
+
+  private findAimedProp(): DynamicPropEntry | null {
+    return this.physics.findAimedProp(this.rayOrigin, this.rayDir);
   }
 
   private onMouseDown = (e: MouseEvent): void => {
@@ -344,7 +379,14 @@ export class FirecrackerController {
           .clone()
           .addScaledVector(this.rayDir, 0.55)
           .add(new THREE.Vector3(0, -0.1, 0));
-        this.rockets.handLaunch(this.equippedId, launchOrigin, this.rayDir, this.vfx, this.sound);
+        this.rockets.handLaunch(
+          this.equippedId,
+          launchOrigin,
+          this.rayDir,
+          this.vfx,
+          this.sound,
+          this.findAimedProp(),
+        );
       }
       return;
     }
@@ -469,12 +511,18 @@ export class FirecrackerController {
       .addScaledVector(this.rayDir, 0.45)
       .add(new THREE.Vector3(0.1, -0.08, 0));
 
+    const charge = Math.min(1, this.cookHoldDuration / 0.75);
+    const spd = 8.5 + charge * 6.5;
+    const target = panicFumble ? null : this.resolveThrowTarget();
+    let flightTime = Infinity;
     let throwVel: THREE.Vector3;
-    if (panicFumble) {
+    if (target) {
+      // Land exactly on what the crosshair points at. A longer hold gives a flatter, faster throw.
+      flightTime = Math.max(0.16, spawnOrigin.distanceTo(target) / spd);
+      throwVel = solveThrow(spawnOrigin, target, flightTime);
+    } else if (panicFumble) {
       throwVel = this.rayDir.clone().multiplyScalar(1.6).add(new THREE.Vector3(0, 0.8, 0));
     } else {
-      const charge = Math.min(1, this.cookHoldDuration / 0.75);
-      const spd = 8.5 + charge * 6.5;
       throwVel = this.rayDir.clone().multiplyScalar(spd).add(new THREE.Vector3(0, 2.1 + charge * 1.4, 0));
     }
 
@@ -485,7 +533,16 @@ export class FirecrackerController {
       Math.max(0.18, this.cookFuseRemaining),
       this.physics,
       this.vfx,
+      flightTime,
     );
+  }
+
+  /** Prop under the crosshair, otherwise the surface it points at. Null when aiming at open sky. */
+  private resolveThrowTarget(): THREE.Vector3 | null {
+    const prop = this.findAimedProp();
+    if (prop) return this.physics.propCentre(prop);
+    const hit = this.physics.raycastSurface(this.rayOrigin, this.rayDir, 26);
+    return hit ? hit.point.addScaledVector(hit.normal, 0.03) : null;
   }
 
   private resolvePlacementPoint(maxDist: number): THREE.Vector3 {

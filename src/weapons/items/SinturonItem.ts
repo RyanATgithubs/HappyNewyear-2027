@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { PyroVfxManager } from '../../vfx/PyroVfxManager';
 import type { SoundEngine } from '../../audio/SoundEngine';
 import { mapToPyroCell, pyroMesh, pyroPropMaterial } from '../PyroAtlas';
@@ -184,6 +185,7 @@ export class SinturonSystem {
   public update(
     dt: number,
     cameraPos: THREE.Vector3,
+    physics: PhysicsWorld,
     vfx: PyroVfxManager,
     sound: SoundEngine,
   ): void {
@@ -251,6 +253,7 @@ export class SinturonSystem {
             });
             sound.playExplosion(n.pos, cameraPos, 'heavy');
           } else {
+            physics.applyExplosionImpulse(n.pos, 1.1, 2.4);
             // Staccato machine-gun cracker blast + dense red confetti & waist-high sulfur smoke!
             vfx.fireballs.spawn({
               x: n.pos.x,

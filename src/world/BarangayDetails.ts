@@ -208,10 +208,9 @@ export function buildBarangayDetails(
     }
   });
 
-  // Grounding under the tricycle, water drums and crate.
+  // Grounding under the tricycle and parked water drums. Loose props cast real shadows instead.
   contacts.add(-23.4, 0.012, -0.4, 2.6, 1, 2.9, 0.25);
   for (let d = 0; d < 4; d++) contacts.add(-23.5 + (d % 2) * 0.65, 0.014 + d * 0.0005, 1.7 + d * 0.72, 0.95, 1, 0.95);
-  contacts.add(-3.8, 0.012, -3.2, 1.15, 1, 0.95);
 
   concrete.build(root, box, mats.concreteCurb);
   frames.build(root, box, mats.darkSteel);
