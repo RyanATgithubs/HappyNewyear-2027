@@ -101,6 +101,10 @@ export class GameApp {
       },
     );
 
+    this.physics.onPropBlasted = (kind, position, speed) => {
+      if (speed > 0.6) this.sound.playPropKnock(kind, position, speed);
+    };
+
     // Connect explosion shockwaves -> Rapier3D dynamic street props + Camera Trauma + ProcThreeTree Wind!
     this.vfx.onBlastShockwave((ev) => {
       this.barangay?.disturbShadows();

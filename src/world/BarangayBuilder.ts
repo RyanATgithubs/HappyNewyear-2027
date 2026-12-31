@@ -845,16 +845,6 @@ export function buildBarangayEnvironment(
 
   const vineTargets: VineWallTarget[] = [
     {
-      // Magenta Bougainvillea cascading over balcony beside Sari-Sari store!
-      mesh: makeWallProxy(10.2, 2.8, 5.3, 6.6, 5.4, 0.4),
-      dabs: [
-        [8.2, 3.3, 5.05, 0, 0, -1, 0.55],
-        [8.9, 3.4, 5.05, 0, 0, -1, 0.55],
-        [9.6, 3.3, 5.05, 0, 0, -1, 0.5],
-      ],
-      primaryColor: '#d6178c',
-    },
-    {
       // Bright Orange-Red Bougainvillea hanging over half-court corner wall!
       mesh: makeWallProxy(-12.8, 2.8, -6.2, 5.8, 5.2, 5.6),
       dabs: [

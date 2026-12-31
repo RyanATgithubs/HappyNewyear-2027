@@ -14,6 +14,8 @@ interface ActiveThrowable {
   fuseLit: boolean;
   fuseRemaining: number;
   lightId: number;
+  /** Fuse hiss, or -1 while silent. */
+  hissId: number;
   /** Seconds until an aimed throw should be on target, after which it stops rolling away. */
   settleIn: number;
   struckProp: boolean;
@@ -147,6 +149,7 @@ export class ThrowablesSystem {
       fuseLit: true,
       fuseRemaining: Math.max(0.15, fuseRemaining),
       lightId,
+      hissId: -1,
       settleIn: flightTime,
       struckProp: false,
     });
@@ -165,6 +168,7 @@ export class ThrowablesSystem {
       fuseLit: false,
       fuseRemaining: this.defaultFuseTime(kind),
       lightId: -1,
+      hissId: -1,
       settleIn: Infinity,
       struckProp: false,
     });
@@ -248,7 +252,12 @@ export class ThrowablesSystem {
         );
       }
 
+      if (c.hissId === -1) c.hissId = sound.startPyroSizzleLoop(c.mesh.position, 'fuse');
+      // The hiss swells as the fuse burns down.
+      sound.updatePyroSizzleLoop(c.hissId, c.mesh.position, 1 + Math.max(0, 1 - c.fuseRemaining) * 0.8);
+
       if (c.fuseRemaining <= 0) {
+        sound.stopPyroSizzleLoop(c.hissId);
         // Detonate!
         const blastPos = c.mesh.position.clone();
         const strength =

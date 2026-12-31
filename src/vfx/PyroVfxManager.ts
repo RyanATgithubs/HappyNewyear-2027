@@ -98,18 +98,21 @@ export class PyroVfxManager {
         groundY,
       });
     }
-    if (Math.random() < 0.35) {
+    if (Math.random() < 0.6) {
       this.smoke.spawn({
         x: pos.x,
-        y: pos.y + 0.03,
+        y: pos.y + 0.02,
         z: pos.z,
-        vx: (Math.random() - 0.5) * 0.25,
-        vy: 0.35 + Math.random() * 0.25,
-        vz: (Math.random() - 0.5) * 0.25,
-        startSize: 0.05,
-        endSize: 0.28,
-        life: 1.1 + Math.random() * 0.6,
-        opacity: 0.22,
+        vx: (Math.random() - 0.5) * 0.14,
+        vy: 0.4 + Math.random() * 0.25,
+        vz: (Math.random() - 0.5) * 0.14,
+        startSize: 0.014,
+        endSize: 0.17,
+        life: 1.2 + Math.random() * 0.7,
+        opacity: 0.15,
+        tint: [0.95, 0.95, 1],
+        drag: 0.8,
+        turbulence: 0.7,
       });
     }
   }
@@ -157,20 +160,7 @@ export class PyroVfxManager {
         });
       }
 
-      for (let s = 0; s < 3; s++) {
-        this.smoke.spawn({
-          x: pos.x + (Math.random() - 0.5) * 0.12,
-          y: pos.y + 0.06,
-          z: pos.z + (Math.random() - 0.5) * 0.12,
-          vx: (Math.random() - 0.5) * 0.7,
-          vy: 0.35 + Math.random() * 0.5,
-          vz: (Math.random() - 0.5) * 0.7,
-          startSize: 0.14,
-          endSize: 0.85,
-          life: 2.8 + Math.random() * 1.8,
-          opacity: 0.32,
-        });
-      }
+      this.blastSmoke(pos, gy, 0.42);
 
       if (pos.y - gy < 0.35) {
         this.decalsAndDebris.stampScorch(pos.x, gy, pos.z, 0.13);
@@ -211,20 +201,7 @@ export class PyroVfxManager {
         });
       }
 
-      for (let s = 0; s < 5; s++) {
-        this.smoke.spawn({
-          x: pos.x + (Math.random() - 0.5) * 0.18,
-          y: pos.y + 0.08,
-          z: pos.z + (Math.random() - 0.5) * 0.18,
-          vx: (Math.random() - 0.5) * 1.1,
-          vy: 0.35 + Math.random() * 0.65,
-          vz: (Math.random() - 0.5) * 1.1,
-          startSize: 0.22,
-          endSize: 1.35,
-          life: 4.5 + Math.random() * 2.8,
-          opacity: 0.38,
-        });
-      }
+      this.blastSmoke(pos, gy, 0.68);
 
       if (pos.y - gy < 0.45) {
         this.decalsAndDebris.stampScorch(pos.x, gy, pos.z, 0.22);
@@ -277,22 +254,7 @@ export class PyroVfxManager {
         });
       }
 
-      for (let s = 0; s < 12; s++) {
-        const ang = (s / 12) * Math.PI * 2;
-        const rSpd = 0.8 + Math.random() * 1.6;
-        this.smoke.spawn({
-          x: pos.x + Math.cos(ang) * 0.16,
-          y: pos.y + 0.12,
-          z: pos.z + Math.sin(ang) * 0.16,
-          vx: Math.cos(ang) * rSpd,
-          vy: 0.4 + Math.random() * 0.9,
-          vz: Math.sin(ang) * rSpd,
-          startSize: 0.35,
-          endSize: 2.2,
-          life: 6.5 + Math.random() * 3.5,
-          opacity: 0.46,
-        });
-      }
+      this.blastSmoke(pos, gy, 1.15);
 
       if (pos.y - gy < 0.6) {
         this.decalsAndDebris.stampScorch(pos.x, gy, pos.z, 0.42);
@@ -339,24 +301,158 @@ export class PyroVfxManager {
         });
       }
 
-      for (let s = 0; s < 7; s++) {
-        this.smoke.spawn({
-          x: pos.x + (Math.random() - 0.5) * 1.2,
-          y: pos.y + (Math.random() - 0.5) * 1.2,
-          z: pos.z + (Math.random() - 0.5) * 1.2,
-          vx: (Math.random() - 0.5) * 1.5,
-          vy: (Math.random() - 0.3) * 0.8,
-          vz: (Math.random() - 0.5) * 1.5,
-          startSize: 0.9,
-          endSize: 3.6,
-          life: 5.5 + Math.random() * 2.5,
-          opacity: 0.28,
-        });
-      }
+      this.aerialSmoke(pos, mainHue);
     }
 
     for (const cb of this.onShockwaveCallbacks) {
       cb(event);
+    }
+  }
+
+  /**
+   * Black-powder smoke in the layers a real cracker leaves: a hot dense core that billows out, a
+   * skirt that rolls along the street, a few jets thrown clear, and a thin haze that hangs around.
+   */
+  private blastSmoke(pos: THREE.Vector3, groundY: number, power: number): void {
+    const onGround = pos.y - groundY < 0.6;
+    const floor = onGround ? groundY : undefined;
+    const rnd = (range: number) => (Math.random() - 0.5) * range;
+    const count = (n: number) => Math.max(2, Math.round(n * power));
+
+    for (let i = 0; i < count(13); i++) {
+      const a = Math.random() * Math.PI * 2;
+      const speed = (0.5 + Math.random() * 3.2) * power;
+      const shade = 0.62 + Math.random() * 0.3;
+      this.smoke.spawn({
+        x: pos.x + rnd(0.14 * power),
+        y: pos.y + 0.08 * power,
+        z: pos.z + rnd(0.14 * power),
+        vx: Math.cos(a) * speed,
+        vy: (1.1 + Math.random() * 2.6) * power,
+        vz: Math.sin(a) * speed,
+        startSize: 0.13 * power,
+        endSize: (0.95 + Math.random() * 0.75) * power,
+        life: (2.8 + Math.random() * 2.4) * (0.6 + power * 0.5),
+        opacity: 0.5,
+        tint: [shade, shade * 0.97, shade * 0.9],
+        heat: 0.9,
+        drag: 3.6,
+        turbulence: 1.2,
+        groundY: floor,
+      });
+    }
+
+    if (onGround) {
+      const skirt = count(11);
+      for (let i = 0; i < skirt; i++) {
+        const a = ((i + Math.random()) / skirt) * Math.PI * 2;
+        const speed = (3.2 + Math.random() * 2.8) * power;
+        this.smoke.spawn({
+          x: pos.x + Math.cos(a) * 0.12 * power,
+          y: groundY + 0.06,
+          z: pos.z + Math.sin(a) * 0.12 * power,
+          vx: Math.cos(a) * speed,
+          vy: 0.05,
+          vz: Math.sin(a) * speed,
+          startSize: 0.1 * power,
+          endSize: (0.75 + Math.random() * 0.55) * power,
+          life: (3.2 + Math.random() * 2.8) * (0.6 + power * 0.5),
+          opacity: 0.3,
+          tint: [0.9, 0.88, 0.8],
+          heat: 0.25,
+          drag: 3.1,
+          turbulence: 0.7,
+          groundY,
+        });
+      }
+    }
+
+    for (let i = 0; i < count(3); i++) {
+      const a = Math.random() * Math.PI * 2;
+      const speed = (3.5 + Math.random() * 3) * power;
+      const lift = (2.2 + Math.random() * 2.5) * power;
+      for (let k = 0; k < 5; k++) {
+        const share = 0.35 + k * 0.17;
+        this.smoke.spawn({
+          x: pos.x,
+          y: pos.y + 0.05,
+          z: pos.z,
+          vx: Math.cos(a) * speed * share,
+          vy: lift * share,
+          vz: Math.sin(a) * speed * share,
+          startSize: 0.05 * power,
+          endSize: (0.5 - k * 0.07) * power,
+          life: 1.5 + Math.random() * 1.1,
+          opacity: 0.3,
+          tint: [0.95, 0.93, 0.86],
+          heat: 0.5,
+          drag: 2.6,
+          turbulence: 0.8,
+          groundY: floor,
+        });
+      }
+    }
+
+    for (let i = 0; i < count(4); i++) {
+      this.smoke.spawn({
+        x: pos.x + rnd(0.8 * power),
+        y: pos.y + (0.2 + Math.random() * 0.5) * power,
+        z: pos.z + rnd(0.8 * power),
+        vx: rnd(0.8 * power),
+        vy: 0.2 + Math.random() * 0.25,
+        vz: rnd(0.8 * power),
+        startSize: 0.5 * power,
+        endSize: (2.2 + Math.random() * 1.1) * power,
+        life: 6 + power * 4 + Math.random() * 3,
+        opacity: 0.11,
+        tint: [0.92, 0.94, 0.98],
+        turbulence: 1.5,
+        groundY: floor,
+      });
+    }
+  }
+
+  /** A shell burst's smoke: a lit cloud at the centre with fingers trailing where the stars flew. */
+  private aerialSmoke(pos: THREE.Vector3, hue: THREE.Color): void {
+    const tint = [0.7 + hue.r * 0.3, 0.7 + hue.g * 0.3, 0.7 + hue.b * 0.3] as const;
+    const dir = new THREE.Vector3();
+    for (let i = 0; i < 6; i++) {
+      dir.randomDirection();
+      this.smoke.spawn({
+        x: pos.x + dir.x * 0.6,
+        y: pos.y + dir.y * 0.6,
+        z: pos.z + dir.z * 0.6,
+        vx: dir.x * 2.2,
+        vy: dir.y * 1.8,
+        vz: dir.z * 2.2,
+        startSize: 0.6,
+        endSize: 2.8 + Math.random() * 1.4,
+        life: 5.5 + Math.random() * 3,
+        opacity: 0.22,
+        tint,
+        heat: 0.6,
+        drag: 1.8,
+      });
+    }
+    for (let finger = 0; finger < 9; finger++) {
+      dir.randomDirection();
+      for (let k = 1; k <= 3; k++) {
+        this.smoke.spawn({
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          vx: dir.x * k * 4.2,
+          vy: dir.y * k * 4.2,
+          vz: dir.z * k * 4.2,
+          startSize: 0.18,
+          endSize: 1.5 - k * 0.25,
+          life: 3 + Math.random() * 2,
+          opacity: 0.16,
+          tint,
+          drag: 1.7,
+          turbulence: 0.6,
+        });
+      }
     }
   }
 

@@ -1,4 +1,22 @@
 import * as THREE from 'three';
+import type { PropKind } from '../physics/PhysicsWorld';
+
+/** Ringing pitches (Hz), ring time (s) and thud level of each street prop. */
+const PROP_VOICES: Record<PropKind, { tones: number[]; ring: number; thud: number }> = {
+  can: { tones: [1180, 2670, 4310], ring: 0.16, thud: 0.15 },
+  bottle: { tones: [2340, 3610, 5900], ring: 0.2, thud: 0.1 },
+  chair: { tones: [310, 720], ring: 0.07, thud: 0.6 },
+  crate: { tones: [215, 480], ring: 0.06, thud: 0.8 },
+  drum: { tones: [98, 236, 410], ring: 0.38, thud: 0.7 },
+  tire: { tones: [84], ring: 0.09, thud: 0.9 },
+  ball: { tones: [142, 296], ring: 0.13, thud: 0.6 },
+};
+
+const LOOP_TONES: Record<'luces' | 'fountain' | 'fuse', { type: BiquadFilterType; hz: number; q: number; gain: number }> = {
+  luces: { type: 'highpass', hz: 5400, q: 0.9, gain: 0.085 },
+  fountain: { type: 'bandpass', hz: 1450, q: 1.1, gain: 0.24 },
+  fuse: { type: 'bandpass', hz: 6200, q: 1.3, gain: 0.1 },
+};
 
 /**
  * Native Web Audio API 3D Procedural-Hybrid Pyrotechnic Sound Engine:
@@ -19,6 +37,8 @@ export class SoundEngine {
 
   private whiteNoiseBuf: AudioBuffer | null = null;
   private pinkNoiseBuf: AudioBuffer | null = null;
+  private crackleBuf: AudioBuffer | null = null;
+  private lastKnockTime = -1;
 
   private volume = 0.8;
   private activeHrtfVoices = 0;
@@ -26,7 +46,7 @@ export class SoundEngine {
   // Continuous loop handles for handheld Luces & placed Fountains
   private continuousLoops = new Map<
     number,
-    { src: AudioBufferSourceNode; gain: GainNode; panner: PannerNode; filter: BiquadFilterNode }
+    { src: AudioBufferSourceNode; gain: GainNode; panner: PannerNode; base: number }
   >();
   private nextLoopId = 1;
 
@@ -232,12 +252,16 @@ export class SoundEngine {
     const cutoff = Math.max(1600, 19500 - dist * 165);
     airLp.frequency.setValueAtTime(cutoff, startT);
 
+    this.playBlastLayers(airLp, startT, dist, kind);
+
     // 1. Sharp Paper-Tear / Flash-Powder Crack Transient (jittered ±16% so Sinturon never sounds robotic)
     const jitter = 0.84 + Math.random() * 0.32;
     const crackSrc = this.ctx.createBufferSource();
     crackSrc.buffer = this.whiteNoiseBuf;
     crackSrc.playbackRate.value = jitter;
 
+    const crackDur =
+      kind === 'mild' ? 0.085 : kind === 'medium' ? 0.14 : kind === 'heavy' ? 0.28 : 0.42;
     const crackFilter = this.ctx.createBiquadFilter();
     crackFilter.type = 'bandpass';
     const centerHz =
@@ -248,13 +272,13 @@ export class SoundEngine {
           : kind === 'heavy'
             ? 1050 * jitter
             : 880 * jitter;
-    crackFilter.frequency.setValueAtTime(centerHz, startT);
+    // The tone drops as the pressure wave passes, which is what makes a bang sound like a bang.
+    crackFilter.frequency.setValueAtTime(centerHz * 2.4, startT);
+    crackFilter.frequency.exponentialRampToValueAtTime(centerHz * 0.6, startT + crackDur);
     crackFilter.Q.value = kind === 'mild' ? 1.4 : 0.85;
 
-    const crackDur =
-      kind === 'mild' ? 0.085 : kind === 'medium' ? 0.14 : kind === 'heavy' ? 0.28 : 0.42;
     const peakGain =
-      kind === 'mild' ? 0.48 : kind === 'medium' ? 0.75 : kind === 'heavy' ? 1.18 : 1.05;
+      kind === 'mild' ? 0.95 : kind === 'medium' ? 0.95 : kind === 'heavy' ? 1.18 : 1.05;
 
     const crackGain = this.ctx.createGain();
     crackGain.gain.setValueAtTime(peakGain, startT);
@@ -311,32 +335,142 @@ export class SoundEngine {
     }
   }
 
+  /** The parts of a bang around the crack: a sharp click, a rolling boom, street echoes and crackle. */
+  private playBlastLayers(
+    out: AudioNode,
+    startT: number,
+    dist: number,
+    kind: 'mild' | 'medium' | 'heavy' | 'aerial',
+  ): void {
+    const near = Math.max(0, 1 - dist / 28);
+    if (near > 0) {
+      this.noiseBurst(out, this.whiteNoiseBuf!, startT, 0.014, 0.9 * near, 'highpass', 5200, 5200);
+    }
+
+    // Air soaks up the treble first, so a far bang is mostly a longer, duller rumble.
+    const boom = {
+      mild: { dur: 0.13, gain: 0.5, from: 1500 },
+      medium: { dur: 0.34, gain: 1.3, from: 1150 },
+      heavy: { dur: 0.85, gain: 2.3, from: 900 },
+      aerial: { dur: 1.25, gain: 2.0, from: 620 },
+    }[kind];
+    const stretch = 1 + Math.min(1, dist / 60);
+    this.noiseBurst(out, this.pinkNoiseBuf!, startT, boom.dur * stretch, boom.gain, 'lowpass', boom.from / stretch, 65);
+    if (kind === 'mild') return;
+
+    // Separate returns from the houses, each later, softer and duller than the last.
+    const echoes = kind === 'medium' ? 2 : 4;
+    let delay = 0.07;
+    for (let i = 0; i < echoes; i++) {
+      delay += 0.05 + Math.random() * 0.11;
+      this.noiseBurst(
+        out, this.pinkNoiseBuf!, startT + delay, 0.16 + i * 0.07, boom.gain * 0.34 * Math.pow(0.66, i),
+        'lowpass', 1300 / (1 + i * 0.55), 160,
+      );
+    }
+
+    if (kind === 'aerial' && this.crackleBuf) {
+      const ctx = this.ctx!;
+      const src = ctx.createBufferSource();
+      src.buffer = this.crackleBuf;
+      src.playbackRate.value = 0.85 + Math.random() * 0.3;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.55;
+      src.connect(gain).connect(out);
+      src.start(startT + 0.28);
+    }
+  }
+
+  /** One decaying burst of filtered noise whose cutoff slides between two pitches. */
+  private noiseBurst(
+    out: AudioNode,
+    buffer: AudioBuffer,
+    at: number,
+    dur: number,
+    peak: number,
+    type: BiquadFilterType,
+    fromHz: number,
+    toHz: number,
+  ): void {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.setValueAtTime(fromHz, at);
+    filter.frequency.exponentialRampToValueAtTime(toHz, at + dur);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(peak, at + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0005, at + dur);
+    src.connect(filter).connect(gain).connect(out);
+    src.start(at, Math.random() * 1.2);
+    src.stop(at + dur + 0.02);
+  }
+
+  /** A street prop struck by a blast: each material rings at its own pitches and for its own time. */
+  public playPropKnock(kind: PropKind, pos: THREE.Vector3, speed: number): void {
+    if (!this.ctx || !this.pinkNoiseBuf || !this.earDuckFilter || !this.reverbGain) return;
+    const now = this.ctx.currentTime;
+    // A belt of crackers hits the same prop many times a second.
+    if (now - this.lastKnockTime < 0.05) return;
+    this.lastKnockTime = now;
+
+    const { tones, ring, thud } = PROP_VOICES[kind];
+    const loud = 0.5 * Math.min(1, 0.25 + speed / 9);
+    const at = now + 0.05 + Math.random() * 0.04; // just behind the bang, or it would be masked
+    const panner = this.createPanner(pos, false);
+    panner.connect(this.earDuckFilter);
+    panner.connect(this.reverbGain);
+
+    // Struck once by the blast, then again as it lands and tumbles.
+    let t = at;
+    for (let hit = 0; hit < 3; hit++) {
+      const level = loud * Math.pow(0.5, hit);
+      const detune = 0.94 + Math.random() * 0.12;
+      for (const [i, hz] of tones.entries()) {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.frequency.value = hz * detune;
+        gain.gain.setValueAtTime((0.3 * level) / (1 + i), t);
+        gain.gain.exponentialRampToValueAtTime(0.0003, t + ring / (1 + i * 0.5));
+        osc.connect(gain).connect(panner);
+        osc.start(t);
+        osc.stop(t + ring + 0.01);
+      }
+      this.noiseBurst(panner, this.pinkNoiseBuf, t, 0.07, thud * level, 'lowpass', 1800, 220);
+      t += (0.2 + Math.random() * 0.12 + loud * 0.4) * Math.pow(0.65, hit);
+    }
+  }
+
   /**
-   * Starts a continuous spatial sizzle/roar loop for handheld Luces sparklers or erupting Fountains.
+   * Starts a continuous spatial sizzle/roar loop for handheld Luces sparklers, erupting Fountains or burning fuses.
    */
   public startPyroSizzleLoop(
     pos: THREE.Vector3,
-    mode: 'luces' | 'fountain',
+    mode: 'luces' | 'fountain' | 'fuse',
   ): number {
     if (!this.ctx || !this.whiteNoiseBuf || !this.pinkNoiseBuf || !this.earDuckFilter) return -1;
     const id = this.nextLoopId++;
     const src = this.ctx.createBufferSource();
-    src.buffer = mode === 'luces' ? this.whiteNoiseBuf : this.pinkNoiseBuf;
+    const tone = LOOP_TONES[mode];
+    src.buffer = mode === 'fountain' ? this.pinkNoiseBuf : this.whiteNoiseBuf;
     src.loop = true;
 
     const filter = this.ctx.createBiquadFilter();
-    filter.type = mode === 'luces' ? 'highpass' : 'bandpass';
-    filter.frequency.value = mode === 'luces' ? 5400 : 1450;
-    filter.Q.value = mode === 'luces' ? 0.9 : 1.1;
+    filter.type = tone.type;
+    filter.frequency.value = tone.hz;
+    filter.Q.value = tone.q;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = mode === 'luces' ? 0.085 : 0.22;
+    gain.gain.value = tone.gain;
 
     const panner = this.createPanner(pos, true);
     src.connect(filter).connect(gain).connect(panner).connect(this.earDuckFilter);
     src.start(this.ctx.currentTime, Math.random());
 
-    this.continuousLoops.set(id, { src, gain, panner, filter });
+    this.continuousLoops.set(id, { src, gain, panner, base: tone.gain });
     return id;
   }
 
@@ -348,9 +482,8 @@ export class SoundEngine {
     entry.panner.positionY.setValueAtTime(pos.y, t);
     entry.panner.positionZ.setValueAtTime(pos.z, t);
     // Add subtle crispy crackle flutter
-    const base = entry.filter.type === 'highpass' ? 0.085 : 0.24;
     entry.gain.gain.setTargetAtTime(
-      base * intensity01 * (0.78 + Math.random() * 0.44),
+      entry.base * intensity01 * (0.78 + Math.random() * 0.44),
       t,
       0.025,
     );
@@ -453,6 +586,18 @@ export class SoundEngine {
       b5 = -0.7616 * b5 - white * 0.0168980;
       pData[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
       b6 = white * 0.115926;
+    }
+
+    // Dragon-egg crackle: 1.4 s of tiny snaps that bunch up early and thin out.
+    this.crackleBuf = ctx.createBuffer(1, Math.floor(sr * 1.4), sr);
+    const cData = this.crackleBuf.getChannelData(0);
+    for (let n = 0; n < 85; n++) {
+      const at = Math.floor(Math.pow(Math.random(), 1.5) * 1.35 * sr);
+      const level = 0.25 + Math.random() * 0.75;
+      const decay = sr * (0.0012 + Math.random() * 0.003);
+      for (let k = 0; k < decay * 6 && at + k < cData.length; k++) {
+        cData[at + k] += (Math.random() * 2 - 1) * level * Math.exp(-k / decay);
+      }
     }
 
     // Synthesize 1.65s Stereo Narrow Concrete Eskinita Alley Impulse Response (with 38ms & 68ms wall slapbacks!)

@@ -304,10 +304,14 @@ export class SinturonSystem {
                 vx: (Math.random() - 0.5) * 0.75,
                 vy: 0.25 + Math.random() * 0.45,
                 vz: (Math.random() - 0.5) * 0.75,
-                startSize: 0.22,
-                endSize: 1.45,
-                life: 6.5 + Math.random() * 3.5,
-                opacity: 0.36,
+                startSize: 0.12,
+                endSize: 1.25,
+                life: 5 + Math.random() * 3.5,
+                opacity: 0.3,
+                tint: [0.92, 0.89, 0.8],
+                heat: 0.7,
+                drag: 1.9,
+                groundY: n.groundY,
               });
             }
 

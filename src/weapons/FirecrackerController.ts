@@ -44,6 +44,7 @@ export class FirecrackerController {
   private isCooking = false;
   private cookFuseRemaining = 0;
   private cookHoldDuration = 0;
+  private cookHissId = -1;
 
   // Drag-unrolling state for Sinturon ni Hudas
   private isDraggingBelt = false;
@@ -193,10 +194,17 @@ export class FirecrackerController {
         this.vfx.emitFuseSparks(this.tempHandPos, new THREE.Vector3(0, 1, 0), 3, 0);
       }
 
+      if (this.cookHissId === -1) this.cookHissId = this.sound.startPyroSizzleLoop(this.tempHandPos, 'fuse');
+      this.sound.updatePyroSizzleLoop(this.cookHissId, this.tempHandPos, 1 + Math.max(0, 1 - this.cookFuseRemaining) * 0.8);
+
       // Funny safety panic fumble if player holds a lit Bawang/Triangulo past its fuse limit!
       if (this.cookFuseRemaining <= 0.16) {
         this.releaseCookedThrowable(true);
       }
+    }
+    if (!this.isCooking && this.cookHissId !== -1) {
+      this.sound.stopPyroSizzleLoop(this.cookHissId);
+      this.cookHissId = -1;
     }
 
     // Update Sinturon ground drag path while holding LMB

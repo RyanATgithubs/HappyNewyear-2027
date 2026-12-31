@@ -42,30 +42,62 @@ export class KatolIgniterView {
       curvePts.push(new THREE.Vector3(Math.cos(angle) * r - 0.04, Math.sin(angle) * r, -t * 0.02));
     }
     const coilCurve = new THREE.CatmullRomCurve3(curvePts);
-    const coilGeo = new THREE.TubeGeometry(coilCurve, 24, 0.0046, 6, false);
-    const coilMat = new THREE.MeshStandardMaterial({
-      color: 0x2d5a36,
-      roughness: 0.92,
-      metalness: 0.0,
-    });
-    const coilMesh = new THREE.Mesh(coilGeo, coilMat);
-    this.katolGroup.add(coilMesh);
+    // Pressed green incense: slightly flattened, speckled, and scorched to ash near the ember.
+    const coilGeo = new THREE.TubeGeometry(coilCurve, 64, 0.005, 10, false);
+    const coilMat = new THREE.MeshStandardMaterial({ color: 0x3a6b3c, roughness: 0.95 });
+    coilMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vCoil;\nvarying float vBurn;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoil = position;\nvBurn = uv.x;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vCoil;\nvarying float vBurn;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          vec3 cell = floor(vCoil * 900.0);
+          float grain = fract(sin(dot(cell, vec3(12.9, 78.2, 37.7))) * 43758.5);
+          diffuseColor.rgb *= 0.72 + 0.5 * grain;
+          float ash = smoothstep(0.93, 0.965, vBurn + (grain - 0.5) * 0.02);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.27) * (0.6 + grain * 0.6), ash);`,
+        );
+    };
+    this.katolGroup.add(new THREE.Mesh(coilGeo, coilMat));
 
-    // Bamboo stick ("patpat") holder clipped to coil base
-    const stickGeo = new THREE.CylinderGeometry(0.0035, 0.004, 0.19, 6);
+    // The bamboo stick ("patpat") is built from the coil's own end point, so the two always meet:
+    // it overlaps the coil by a centimetre and a wire twist binds the joint.
+    const joint = curvePts[0];
+    const stickTop = joint.clone().add(new THREE.Vector3(0.0015, 0.013, 0.004));
+    const stickEnd = joint.clone().add(new THREE.Vector3(-0.03, -0.19, 0.012));
+    const stickAxis = stickTop.clone().sub(stickEnd);
     const stickMat = new THREE.MeshStandardMaterial({ color: 0xa5824c, roughness: 0.85 });
-    const stickMesh = new THREE.Mesh(stickGeo, stickMat);
-    stickMesh.position.set(0.012, -0.08, 0.01);
-    stickMesh.rotation.z = -0.18;
+    const alongStick = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      stickAxis.clone().normalize(),
+    );
+    const stickMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0042, stickAxis.length(), 8), stickMat);
+    stickMesh.position.copy(stickEnd).addScaledVector(stickAxis, 0.5);
+    stickMesh.quaternion.copy(alongStick);
     this.katolGroup.add(stickMesh);
 
-    // Glowing smoldering ash + orange ember tip at end of coil
+    const wire = mergeGeometries(
+      [-0.002, 0.0022, 0.0064].map((y) =>
+        new THREE.TorusGeometry(0.0062, 0.0011, 6, 16).rotateX(Math.PI / 2).translate(0, y, 0),
+      ),
+    );
+    const wireMesh = new THREE.Mesh(
+      wire,
+      new THREE.MeshStandardMaterial({ color: 0x8d9299, roughness: 0.4, metalness: 0.8 }),
+    );
+    wireMesh.position.copy(joint).add(new THREE.Vector3(0.0003, 0.002, 0.002));
+    wireMesh.quaternion.copy(alongStick);
+    this.katolGroup.add(wireMesh);
+
+    // Porous charcoal-ash cap with incandescent cracks underneath, turned to follow the coil
     const tipPos = curvePts[curvePts.length - 1];
-    // Porous charcoal-ash cap with incandescent cracks underneath
-    const emberGeo = new THREE.CapsuleGeometry(0.0052, 0.004, 4, 14);
-    emberGeo.rotateZ(Math.PI / 2);
+    const emberGeo = new THREE.CapsuleGeometry(0.0054, 0.005, 4, 14);
     this.emberMesh = new THREE.Mesh(emberGeo, createEmberMaterial());
     this.emberMesh.position.copy(tipPos);
+    this.emberMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), coilCurve.getTangentAt(1));
     this.katolGroup.add(this.emberMesh);
 
     this.root.add(this.katolGroup);
@@ -144,22 +176,24 @@ export class KatolIgniterView {
       ember.uTime.value = elapsed;
       ember.uPulse.value = pulse;
 
-      // Thin lazy mosquito-coil smoke wisp
+      // Thin lazy thread of smoke: many tiny overlapping puffs read as one curling strand.
       this.smokeTimer += dt;
-      if (this.smokeTimer >= 0.16) {
-        this.smokeTimer = 0;
+      while (this.smokeTimer >= 0.045) {
+        this.smokeTimer -= 0.045;
         vfx.smoke.spawn({
           x: this.emberWorldPos.x,
-          y: this.emberWorldPos.y + 0.01,
+          y: this.emberWorldPos.y + 0.006,
           z: this.emberWorldPos.z,
-          vx: (Math.random() - 0.5) * 0.06,
-          vy: 0.18 + Math.random() * 0.08,
-          vz: (Math.random() - 0.5) * 0.06,
-          startSize: 0.016,
-          endSize: 0.09,
-          life: 1.35,
-          opacity: 0.15,
-          tintGray: 0.95,
+          vx: Math.sin(elapsed * 2.6) * 0.018,
+          vy: 0.15 + Math.sin(elapsed * 1.7) * 0.02,
+          vz: Math.cos(elapsed * 2.1) * 0.018,
+          startSize: 0.003,
+          endSize: 0.02,
+          life: 1.5,
+          opacity: 0.045,
+          tintGray: 0.9,
+          drag: 0.4,
+          turbulence: 0.1,
         });
       }
 

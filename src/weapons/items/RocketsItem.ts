@@ -433,8 +433,10 @@ export class RocketsSystem {
             vx: -stepDir.x * 0.9 + (Math.random() - 0.5) * 0.4,
             vy: -stepDir.y * 0.6 + 0.2,
             vz: -stepDir.z * 0.9 + (Math.random() - 0.5) * 0.4,
-            startSize: r.kind === 'kwitis' ? 0.14 : 0.06,
-            endSize: r.kind === 'kwitis' ? 0.95 : 0.42,
+            startSize: r.kind === 'kwitis' ? 0.07 : 0.03,
+            endSize: r.kind === 'kwitis' ? 0.8 : 0.36,
+            tint: [0.95, 0.92, 0.86],
+            heat: 0.8,
             life: r.kind === 'kwitis' ? 3.2 : 1.6,
             opacity: 0.25,
           });

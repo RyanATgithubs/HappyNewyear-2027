@@ -11,7 +11,7 @@ import type { GraphicsTierConfig } from '../config/GraphicsTier';
 import type { PyroLightPool } from '../rendering/PyroLightPool';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { VineWallTarget } from './BarangayBuilder';
-import { HERO_BANANAS, PLANTINGS, POT_HEIGHT } from './PlantingPlan';
+import { HERO_BANANAS, PLANTINGS } from './PlantingPlan';
 
 interface ActiveBlastGust {
   x: number;
@@ -59,9 +59,9 @@ function softenLeafShine(material: THREE.MeshStandardMaterial): void {
 
 /**
  * Integrates `D:\GithubRepositories\ProcThreeTree` (`threejs-tree-gen@2.33.1`):
- * - Builds 8 shared verified Philippine tropical plant templates at startup (`0 KB` 3D downloads!)
- * - Places ~28 instanced trees/shrubs (`Banana`, `Coconut Palm`, `Golden Cane Palm`, `Mango`,
- *   `Indian Almond` / Talisay, `Striped Bamboo`, `Croton` / San Francisco, `Elephant Ear` / Gabi)
+ * - Builds shared verified Philippine tropical plant templates at startup (`0 KB` 3D downloads!)
+ * - Places instanced trees/shrubs (`Coconut Palm`, `Mango`, `Indian Almond` / Talisay,
+ *   `Striped Bamboo`, `Elephant Ear` / Gabi) from `PlantingPlan`
  * - Grows wall-conforming `Bougainvillea` & `Golden Pothos` vines over barangay walls
  * - Registers trunk capsule colliders into Rapier3D (`createForestColliders`)
  * - Drives live 3D explosion wind shockwaves (`options.fields`) AND rigged hero Banana branch recoil!
@@ -79,8 +79,6 @@ export class BarangayFlora {
     wind: { update(s: number, str?: number, opts?: { fields?: WindFieldTuple[] }): void; dispose(): void };
   }> = [];
 
-  private pots: THREE.InstancedMesh | null = null;
-  private grassTiles: Array<THREE.Group & { updateWind(s: number, str?: number): void; dispose(): void }> = [];
   private activeGusts: ActiveBlastGust[] = [];
 
   public async build(
@@ -95,15 +93,12 @@ export class BarangayFlora {
     const TreeGen = await import('threejs-tree-gen');
     const yieldFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-    // 1. Build 8 shared low-poly Philippine flora models
+    // 1. Build the shared low-poly Philippine flora models
     const specs: Array<{ label: string; recipe: Record<string, unknown>; detail: number }> = [
-      { label: 'Saging (Banana)', recipe: { species: 'Banana', seed: 14 }, detail: tier.treeDetail + 0.04 },
       { label: 'Niyog (Coconut Palm)', recipe: { species: 'Coconut Palm', seed: 42 }, detail: tier.treeDetail },
-      { label: 'Palmera (Golden Cane Palm)', recipe: { species: 'Golden Cane Palm', seed: 23 }, detail: tier.treeDetail },
       { label: 'Mangga (Mango Tree)', recipe: { species: 'Mango', seed: 101 }, detail: tier.treeDetail * 0.75 },
       { label: 'Talisay (Indian Almond)', recipe: { species: 'Indian Almond', seed: 64 }, detail: tier.treeDetail * 0.8 },
       { label: 'Kawayan (Striped Bamboo)', recipe: { species: 'Striped Bamboo', seed: 77 }, detail: 0.025 },
-      { label: 'San Francisco (Croton)', recipe: { species: 'Croton', seed: 9 }, detail: tier.treeDetail + 0.03 },
       { label: 'Gabi (Elephant Ear)', recipe: { species: 'Elephant Ear', seed: 31 }, detail: tier.treeDetail + 0.05 },
     ];
 
@@ -124,11 +119,11 @@ export class BarangayFlora {
       );
     }
 
-    // 2. Hand-curated placements: in soil beds, or in pots where the ground is paved
+    // 2. Hand-curated placements, all in soil
     const instances: ForestInstancePlacement[] = PLANTINGS.map((p, idx) => ({
       model: p.model,
       x: p.x,
-      y: p.potOn !== undefined ? p.potOn + POT_HEIGHT - 0.05 : p.z < -30 ? 0.15 : 0,
+      y: p.z < -30 ? 0.15 : 0,
       z: p.z,
       yaw: p.yaw,
       width: p.scale,
@@ -136,7 +131,6 @@ export class BarangayFlora {
       depth: p.scale,
       tint: [0.96 + (idx % 2) * 0.04, 1.0, 0.95 + (idx % 3) * 0.025],
     }));
-    this.buildPots(scene, pyroLights, physics);
 
     this.stand = TreeGen.assembleForest(
       {
@@ -231,25 +225,6 @@ export class BarangayFlora {
         });
       }
     }
-
-    // 5. Patchy Vacant-Lot Talahib / Tussock Grass Patch by Estero Corner
-    const grassPatch = TreeGen.createGrassTile(
-      {
-        preset: 'tussock',
-        quality: 'mobile',
-        size: 5,
-        height: 0.36,
-        dryness: 0.42,
-        patchiness: 0.58,
-        seed: 88,
-      },
-      128,
-    );
-    grassPatch.position.set(-16.0, 0.01, -19.2);
-    repairZeroNormals(grassPatch);
-    this.injectPyroIntoHierarchy(grassPatch, pyroLights, 'grass');
-    scene.add(grassPatch);
-    this.grassTiles.push(grassPatch);
   }
 
   /**
@@ -364,46 +339,6 @@ export class BarangayFlora {
         vw.wind.update(elapsed, 0.42);
       }
     }
-
-    for (const gt of this.grassTiles) {
-      gt.updateWind(elapsed, 0.45);
-    }
-  }
-
-  /** Clay pots for the plants that stand on paving. */
-  private buildPots(scene: THREE.Scene, pyroLights: PyroLightPool, physics: PhysicsWorld): void {
-    const h = POT_HEIGHT;
-    const profile = [
-      [0, 0], [0.2, 0], [0.29, h * 0.8], [0.33, h * 0.8], [0.34, h], [0.29, h], [0.28, h - 0.05], [0, h - 0.05],
-    ].map(([r, y]) => new THREE.Vector2(r, y));
-    const potted = PLANTINGS.filter((p) => p.potOn !== undefined);
-    const material = new THREE.MeshStandardMaterial({ color: 0x8f4c30, roughness: 0.88 });
-    material.onBeforeCompile = (shader) => {
-      // Dark soil fills the pot; the clay is stained by damp from below.
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vPot;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPot = position;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vPot;')
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-          float soil = step(length(vPot.xz), 0.281) * step(${(h - 0.06).toFixed(3)}, vPot.y);
-          diffuseColor.rgb *= 0.65 + 0.35 * smoothstep(0.0, 0.25, vPot.y);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.02, 0.013), soil);`,
-        );
-    };
-    pyroLights.injectMaterial(material, 'pot');
-    const pots = new THREE.InstancedMesh(new THREE.LatheGeometry(profile, 20), material, potted.length);
-    potted.forEach((p, i) => {
-      pots.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, p.potOn!, p.z));
-      physics.addStaticCylinder(new THREE.Vector3(p.x, p.potOn! + h / 2, p.z), h / 2, 0.33);
-    });
-    pots.castShadow = true;
-    pots.receiveShadow = true;
-    pots.computeBoundingSphere();
-    scene.add(pots);
-    this.pots = pots;
   }
 
   private injectPyroIntoHierarchy(
@@ -426,17 +361,11 @@ export class BarangayFlora {
   }
 
   public dispose(): void {
-    if (this.pots) {
-      this.pots.geometry.dispose();
-      (this.pots.material as THREE.Material).dispose();
-      this.pots.dispose();
-    }
     this.stand?.dispose();
     this.heroBananaBatch?.dispose();
     this.heroBananaRig?.dispose();
     this.heroBananaSource?.dispose();
     for (const vw of this.vineWinds) vw.wind.dispose();
     for (const vm of this.vineMeshes) vm.dispose();
-    for (const gt of this.grassTiles) gt.dispose();
   }
 }

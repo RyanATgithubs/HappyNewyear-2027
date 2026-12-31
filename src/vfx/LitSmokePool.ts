@@ -15,7 +15,19 @@ export interface SmokeSpawnParams {
   life: number;
   opacity?: number;
   tintGray?: number;
+  /** Smoke colour before lighting. Defaults to neutral grey. */
+  tint?: readonly [number, number, number];
+  /** 0..1: how strongly the puff glows from the burning powder inside it at birth. */
+  heat?: number;
+  /** How quickly the puff loses its launch speed, per second. */
+  drag?: number;
+  /** Scales the swirling drift. */
+  turbulence?: number;
+  /** Height the smoke rolls along instead of sinking through. */
+  groundY?: number;
 }
+
+const NEUTRAL_TINT = [1, 1, 1] as const;
 
 /**
  * Single-draw-call flipbook sulfur smoke (up to 2,048 puffs): frame-blended 8x8 atlases, depth-soft
@@ -44,6 +56,11 @@ export class LitSmokePool {
   private readonly material: THREE.ShaderMaterial;
   private readonly opacity: Float32Array;
   private readonly seedArr: Float32Array;
+  private readonly tintArr: Float32Array; // rgb = tint, w = heat
+  private readonly attrTint: THREE.InstancedBufferAttribute;
+  private readonly drag: Float32Array;
+  private readonly turbulence: Float32Array;
+  private readonly groundY: Float32Array;
   private elapsed = 0;
 
   constructor(maxCount: number, pyroUniforms: PyroLightUniforms) {
@@ -58,6 +75,10 @@ export class LitSmokePool {
     this.active = new Uint8Array(maxCount);
     this.opacity = new Float32Array(maxCount);
     this.seedArr = new Float32Array(maxCount * 2);
+    this.tintArr = new Float32Array(maxCount * 4);
+    this.drag = new Float32Array(maxCount);
+    this.turbulence = new Float32Array(maxCount);
+    this.groundY = new Float32Array(maxCount);
 
     this.posSizeArr = new Float32Array(maxCount * 4);
     this.rotAlphaArr = new Float32Array(maxCount * 4);
@@ -83,6 +104,10 @@ export class LitSmokePool {
     }
     this.geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(this.seedArr, 2));
 
+    this.attrTint = new THREE.InstancedBufferAttribute(this.tintArr, 4);
+    this.attrTint.setUsage(THREE.DynamicDrawUsage);
+    this.geo.setAttribute('aTint', this.attrTint);
+
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -93,7 +118,7 @@ export class LitSmokePool {
         uPyroPosRange: pyroUniforms.uPyroPosRange,
         uPyroColor: pyroUniforms.uPyroColor,
         uPyroActiveCount: pyroUniforms.uPyroActiveCount,
-        uAmbientColor: { value: new THREE.Color(0x1f2638) },
+        uAmbientColor: { value: new THREE.Color().setRGB(0.058, 0.06, 0.066) },
         uMoonDir: { value: new THREE.Vector3(0.42, 0.56, -0.71).normalize() },
       },
       vertexShader: /* glsl */ `
@@ -101,6 +126,7 @@ export class LitSmokePool {
         attribute vec4 aPosSize;
         attribute vec4 aRotAlpha;
         attribute vec2 aSeed;
+        attribute vec4 aTint;
 
         varying vec2 vUv;
         varying vec3 vWorldPos;
@@ -111,6 +137,8 @@ export class LitSmokePool {
         varying float vFrame;
         varying float vMirror;
         varying float vRadius;
+        varying vec4 vTint;
+        varying float vSeed;
 
         void main() {
           float radius = aPosSize.w;
@@ -127,6 +155,8 @@ export class LitSmokePool {
           vFrame = min(63.0, vLife * 56.0 + aSeed.x);
           vMirror = aSeed.y;
           vRadius = radius;
+          vTint = aTint;
+          vSeed = aSeed.x;
 
           float c = cos(vRot);
           float s = sin(vRot);
@@ -166,6 +196,17 @@ export class LitSmokePool {
         varying float vFrame;
         varying float vMirror;
         varying float vRadius;
+        varying vec4 vTint;
+        varying float vSeed;
+
+        float cellHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float cellNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(cellHash(i), cellHash(i + vec2(1.0, 0.0)), u.x),
+                     mix(cellHash(i + vec2(0.0, 1.0)), cellHash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
 
         vec2 frameUv(float frame, vec2 uv) {
           vec2 tile = vec2(mod(frame, 8.0), floor(frame / 8.0));
@@ -184,11 +225,21 @@ export class LitSmokePool {
           float f0 = floor(vFrame);
           float f1 = min(63.0, f0 + 1.0);
           float blend = fract(vFrame);
+          // Slowly churning warp and fine detail, so no two puffs share an outline.
+          vec2 np = uv * 3.2 + vSeed * 9.7;
+          float warpA = cellNoise(np + vLife * 1.6);
+          float warpB = cellNoise(np.yx + 5.3 - vLife * 1.3);
+          uv += (vec2(warpA, warpB) - 0.5) * 0.11;
           vec3 d = mix(texture2D(uDensity, frameUv(f0, uv)).rgb, texture2D(uDensity, frameUv(f1, uv)).rgb, blend);
 
-          // Wispy alpha erosion: the G noise channel eats the puff from 40% of its life onward.
-          float erode = smoothstep(0.4, 1.0, vLife) * 0.85;
+          // Wispy alpha erosion: the G noise channel eats the puff from 45% of its life onward.
+          float erode = smoothstep(0.45, 1.0, vLife) * 0.8;
           float density = d.r * smoothstep(erode - 0.25, erode + 0.02, d.g);
+          float detail = cellNoise(np * 3.1 - vLife * 2.0) * 0.6 + cellNoise(np * 7.3 + 2.0) * 0.4;
+          density *= mix(1.0, smoothstep(0.05, 0.85, detail + density * 0.6), 0.15 + 0.45 * vLife);
+          // Fade out before the quad's border so its square shape can never show.
+          vec2 rim = abs(vUv - 0.5) * 2.0;
+          density *= 1.0 - smoothstep(0.78, 1.0, length(rim));
           float alpha = density * vAlpha;
           if (alpha <= 0.004) discard;
           alpha *= softFade(clamp(vRadius * 1.3, 0.02, 0.55));
@@ -207,7 +258,10 @@ export class LitSmokePool {
           float ao = nTex.a;
           float underside = mix(0.45, 1.15, worldNormal.y * 0.5 + 0.5);
           vec3 moon = vec3(0.11, 0.13, 0.18) * max(0.0, dot(worldNormal, uMoonDir) * 0.6 + 0.4);
-          vec3 litColor = (uAmbientColor * underside + moon) * ao * vGray;
+          // Street light bounced up from the wet road warms the undersides.
+          vec3 streetGlow = vec3(0.1, 0.07, 0.042) * (0.6 - worldNormal.y * 0.4);
+          vec3 albedo = vTint.rgb * vGray;
+          vec3 litColor = (uAmbientColor * underside + moon + streetGlow) * ao * albedo;
 
           for (int i = 0; i < ${MAX_PYRO_LIGHTS}; i++) {
             if (i >= uPyroActiveCount) break;
@@ -229,8 +283,12 @@ export class LitSmokePool {
             float wrapDiff = max(0.0, dot(worldNormal, lDir) * 0.6 + 0.4);
             // Bright rims when the burst is behind the cloud: thin edges (low B) transmit the most.
             float scatter = henyey(dot(-camFwd, lDir)) * (1.2 - d.b * 0.8);
-            litColor += pCol.rgb * (pCol.w * atten * (wrapDiff * 0.45 * ao * underside + scatter * 0.75) * vGray);
+            litColor += pCol.rgb * (pCol.w * atten * (wrapDiff * 0.45 * ao * underside + scatter * 0.75) * albedo);
           }
+
+          // Burning powder glows through the thickest part for the first instants.
+          float cooling = exp(-vLife * 26.0) * vTint.w;
+          litColor += mix(vec3(1.3, 0.3, 0.04), vec3(3.4, 1.7, 0.5), cooling) * cooling * d.b * (0.4 + detail);
 
           gl_FragColor = vec4(litColor, alpha);
         }
@@ -268,6 +326,15 @@ export class LitSmokePool {
     this.posSizeArr[i4 + 2] = p.z;
     this.posSizeArr[i4 + 3] = p.startSize;
 
+    this.drag[i] = p.drag ?? 1.35;
+    this.turbulence[i] = p.turbulence ?? 1;
+    this.groundY[i] = p.groundY ?? -100;
+    const tint = p.tint ?? NEUTRAL_TINT;
+    this.tintArr[i4] = tint[0];
+    this.tintArr[i4 + 1] = tint[1];
+    this.tintArr[i4 + 2] = tint[2];
+    this.tintArr[i4 + 3] = p.heat ?? 0;
+    this.attrTint.needsUpdate = true;
     this.opacity[i] = p.opacity ?? 0.36;
     this.rotAlphaArr[i4] = (Math.random() - 0.5) * 1.6;
     this.rotAlphaArr[i4 + 1] = 0;
@@ -297,7 +364,7 @@ export class LitSmokePool {
       const t = nextAge / lifeMax;
 
       // Buoyant drift + gentle tropical night breeze
-      const damp = Math.max(0, 1 - 1.35 * safeDt);
+      const damp = Math.exp(-this.drag[i] * safeDt);
       this.vx[i] = this.vx[i] * damp + breezeX * safeDt * 0.45;
       this.vy[i] = this.vy[i] * damp + 0.38 * safeDt;
       this.vz[i] = this.vz[i] * damp + breezeZ * safeDt * 0.45;
@@ -306,7 +373,7 @@ export class LitSmokePool {
       const px = this.posSizeArr[i4];
       const py = this.posSizeArr[i4 + 1];
       const pz = this.posSizeArr[i4 + 2];
-      const swirl = 0.32 * safeDt;
+      const swirl = 0.42 * safeDt * this.turbulence[i];
       this.vx[i] += (Math.cos(pz * 1.7 + t0 * 0.7) - Math.cos(py * 1.3 - t0 * 0.4)) * swirl;
       this.vy[i] += (Math.cos(px * 1.5 + t0 * 0.5) - Math.cos(pz * 1.1 + t0 * 0.6)) * swirl * 0.35;
       this.vz[i] += (Math.cos(py * 1.9 + t0 * 0.3) - Math.cos(px * 1.2 - t0 * 0.8)) * swirl;
@@ -314,14 +381,22 @@ export class LitSmokePool {
       this.posSizeArr[i4] += this.vx[i] * safeDt;
       this.posSizeArr[i4 + 1] += this.vy[i] * safeDt;
       this.posSizeArr[i4 + 2] += this.vz[i] * safeDt;
-      this.posSizeArr[i4 + 3] =
-        this.startSize[i] + (this.endSize[i] - this.startSize[i]) * Math.pow(t, 0.65);
+      // Billow out hard at first, then creep.
+      const growth = 0.55 * (1 - Math.exp(-t * 9)) + 0.45 * Math.sqrt(t);
+      const size = this.startSize[i] + (this.endSize[i] - this.startSize[i]) * growth;
+      this.posSizeArr[i4 + 3] = size;
+      const floorY = this.groundY[i] + size * 0.35;
+      if (this.posSizeArr[i4 + 1] < floorY) {
+        this.posSizeArr[i4 + 1] = floorY;
+        if (this.vy[i] < 0) this.vy[i] = 0;
+      }
 
       this.rotAlphaArr[i4] += (i % 2 === 0 ? 0.12 : -0.12) * safeDt;
-      const fadeIn = Math.min(1, t / 0.08);
+      // Blast smoke appears at once; lazy smoke eases in.
+      const fadeIn = Math.min(1, nextAge / (this.tintArr[i4 + 3] > 0 ? 0.03 : Math.min(0.35, lifeMax * 0.08)));
       // Gentle fade: the shader's erosion does most of the dissipation.
       const fadeOut = Math.pow(1 - t, 0.85);
-      this.rotAlphaArr[i4 + 1] = Math.min(0.85, this.opacity[i] * 1.6 * fadeIn * fadeOut);
+      this.rotAlphaArr[i4 + 1] = Math.min(0.85, this.opacity[i] * 1.7 * fadeIn * fadeOut);
       this.rotAlphaArr[i4 + 3] = t;
     }
 

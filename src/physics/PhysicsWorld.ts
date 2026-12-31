@@ -29,6 +29,8 @@ export class PhysicsWorld {
   private accumulator = 0;
   private readonly fixedDt = 1 / 60;
   private props: DynamicPropEntry[] = [];
+  /** Called for each prop a blast moves, with the speed it was given. */
+  public onPropBlasted: ((kind: PropKind, position: THREE.Vector3, speed: number) => void) | null = null;
   private nextPropId = 1;
 
   private playerHalfHeight = 0.55;
@@ -221,6 +223,7 @@ export class PhysicsWorld {
         true,
       );
       hitCount++;
+      this.onPropBlasted?.(prop.kind, new THREE.Vector3(centre.x, centre.y, centre.z), push);
     }
 
     return hitCount;
