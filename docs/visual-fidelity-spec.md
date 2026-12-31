@@ -1,4 +1,4 @@
-# Salubong 2027 — Visual Fidelity & Texture Overhaul Specification
+# Sinturon ni Hudas — Visual Fidelity & Texture Overhaul Specification
 
 This document specifies the visual, shader, texture, and post-processing upgrades needed to replace the current flat, stretched, and low-detail look with a realistic, atmospheric Filipino New Year's Eve (*Media Noche*) night scene while holding **60 FPS** on Desktop High and **45–60 FPS** on Laptop/Mobile Medium.
 

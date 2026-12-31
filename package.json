@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Salubong 2027 — Browser-native realistic Filipino New Year firecracker sandbox",
+  "description": "Sinturon ni Hudas — Browser-native realistic Filipino New Year firecracker sandbox",
   "scripts": {
     "assets:build": "node scripts/build-assets.mjs",
     "dev": "vite",

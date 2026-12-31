@@ -1,4 +1,4 @@
-# Salubong 2027 — Minimalistic UI Design Specification
+# Sinturon ni Hudas — Minimalistic UI Design Specification
 
 **Direction:** **Atmospheric Nocturne** (Recommended) with a built-in **Ultra-Bare Cinema** fallback.  
 **Core Goal:** Strip away heavy dark-navy web cards, overflowed text, and noisy keybind walls so the rain-dampened *barangay* street, *katol* ember, and pyrotechnics own the screen.
@@ -35,7 +35,7 @@
 ### 2.2 Typography
 - **Font Stack:** Zero-download native sans (`system-ui, -apple-system, 'Segoe UI', sans-serif`) for instant load.
 - **Hierarchy:**
-  - Title: `clamp(32px, 5vw, 48px)`, weight `300` for `Salubong` and `700` for `2027`, tight tracking (`-0.02em`).
+  - Title: `clamp(32px, 5vw, 48px)`, weight `300` for `Sinturon ni` and `700` for `Hudas`, tight tracking (`-0.02em`).
   - Active HUD Item: `15px`, weight `600`, clean letter-spacing (`0.01em`).
   - Clock & Micro-labels: `11px`, weight `500`, wide tracking (`0.12em`), uppercase where needed, `font-variant-numeric: tabular-nums`.
 
@@ -113,7 +113,7 @@ No centered rounded SaaS modal box. Let the live rain-dampened street show throu
   - Soft warm-dark atmospheric scrim (`linear-gradient(90deg, rgba(8, 7, 6, 0.78) 0%, rgba(8, 7, 6, 0.42) 55%, rgba(8, 7, 6, 0.22) 100%)`) with no heavy blur, letting the street, *parols*, and wet puddles act as the living menu background.
 - **Layout (Left-Anchored Editorial Stack, `max-width: 340px`):**
   - **Eyebrow:** `11:55 PM · MEDIA NOCHE` (`10px`, uppercase, wide tracking, `--accent-gold`).
-  - **Title:** `Salubong` (light) `2027` (bold, warm gold-ember).
+  - **Title:** `Sinturon ni` (light) `Hudas` (bold, warm gold-ember).
   - **No Subtitle Paragraph:** Keep the title clean; zero descriptive paragraph.
   - **Loading State (`#loading-section`):**
     - `2px` hairline progress bar (`#loading-bar`) with warm ember glow + single short status line (`#loading-status`).

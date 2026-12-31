@@ -1,4 +1,4 @@
-# Salubong 2027 — Filipino New Year Firecracker Sandbox
+# Sinturon ni Hudas — Filipino New Year Firecracker Sandbox
 
 A browser-native, realistic first-person WebGL2 game set at **11:55 PM on New Year's Eve (*Media Noche*)** inside a rain-dampened ~100m × 100m Filipino *barangay* and *eskinita* neighborhood.
 

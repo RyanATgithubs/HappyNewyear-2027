@@ -18,7 +18,7 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  console.error('[Salubong 2027] Fatal startup error:', err);
+  console.error('[Sinturon ni Hudas] Fatal startup error:', err);
   const statusEl = document.getElementById('loading-status');
   if (statusEl) {
     statusEl.textContent = `Startup error: ${err instanceof Error ? err.message : String(err)}`;

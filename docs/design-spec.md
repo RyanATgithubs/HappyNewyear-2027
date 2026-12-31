@@ -1,6 +1,6 @@
 # Happy New Year 2027 — Game Design & Technical Specification
 
-**Working Title:** *Salubong 2027* (Happy New Year 2027)  
+**Title:** *Sinturon ni Hudas* (Happy New Year 2027)  
 **Genre:** First-Person Filipino Pyrotechnic Sandbox (*Paputok* & *Pailaw* Simulator)  
 **Platform:** Native Web Browser (Desktop & Mobile WebGL2, Zero Signup, Pure Static Site)  
 **Target Hosting:** Cloudflare Pages (Primary, Free Tier) — 100% portable to GitHub Pages and itch.io  
