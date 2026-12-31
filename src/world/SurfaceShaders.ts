@@ -139,9 +139,9 @@ export function applyWorldProjection(material: THREE.MeshStandardMaterial, tripl
         `#include <defaultnormal_vertex>
         vec3 surfaceN = objectNormal;
         #ifdef USE_INSTANCING
-          mat3 im = mat3( instanceMatrix );
-          surfaceN /= vec3( dot( im[0], im[0] ), dot( im[1], im[1] ), dot( im[2], im[2] ) );
-          surfaceN = im * surfaceN;
+          mat3 surfaceBasis = mat3( instanceMatrix );
+          surfaceN /= vec3( dot( surfaceBasis[0], surfaceBasis[0] ), dot( surfaceBasis[1], surfaceBasis[1] ), dot( surfaceBasis[2], surfaceBasis[2] ) );
+          surfaceN = surfaceBasis * surfaceN;
         #endif
         vSurfaceNormal = normalize( mat3( modelMatrix ) * surfaceN );`,
       );

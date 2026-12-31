@@ -23,6 +23,23 @@ interface ActiveBlastGust {
 }
 
 /**
+ * Some generated leaf vertices have a zero-length normal. Lighting one produces a NaN pixel, and the
+ * bloom blur then spreads it until the whole frame is black. Point those normals straight up.
+ */
+function repairZeroNormals(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    const normal = (child as THREE.Mesh).geometry?.getAttribute('normal');
+    if (!normal) return;
+    for (let i = 0; i < normal.count; i++) {
+      if (Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)) < 1e-5) {
+        normal.setXYZ(i, 0, 1, 0);
+        normal.needsUpdate = true;
+      }
+    }
+  });
+}
+
+/**
  * Integrates `D:\GithubRepositories\ProcThreeTree` (`threejs-tree-gen@2.33.1`):
  * - Builds 8 shared verified Philippine tropical plant templates at startup (`0 KB` 3D downloads!)
  * - Places ~28 instanced trees/shrubs (`Banana`, `Coconut Palm`, `Golden Cane Palm`, `Mango`,
@@ -152,6 +169,7 @@ export class BarangayFlora {
     );
 
     // Inject 16-slot PyroLightPool onto ProcThreeTree materials so fireworks illuminate leaves & bark!
+    repairZeroNormals(this.stand);
     this.injectPyroIntoHierarchy(this.stand, pyroLights, 'flora');
     scene.add(this.stand);
 
@@ -185,6 +203,7 @@ export class BarangayFlora {
         .setPosition(pos.x, pos.y, pos.z),
     );
     this.heroBananaBatch = TreeGen.createSkinnedInstances(this.heroBananaRig, heroMats);
+    repairZeroNormals(this.heroBananaBatch);
     this.injectPyroIntoHierarchy(this.heroBananaBatch, pyroLights, 'herobanana');
     scene.add(this.heroBananaBatch);
 
@@ -223,6 +242,7 @@ export class BarangayFlora {
       );
 
       if (vine) {
+        repairZeroNormals(vine);
         this.injectPyroIntoHierarchy(vine, pyroLights, 'vine');
         scene.add(vine);
         const wind = TreeGen.attachTreeWind(vine);
@@ -249,6 +269,7 @@ export class BarangayFlora {
       128,
     );
     grassPatch.position.set(-16.0, 0.01, -19.2);
+    repairZeroNormals(grassPatch);
     this.injectPyroIntoHierarchy(grassPatch, pyroLights, 'grass');
     scene.add(grassPatch);
     this.grassTiles.push(grassPatch);

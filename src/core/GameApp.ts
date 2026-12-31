@@ -175,7 +175,11 @@ export class GameApp {
     this.pipeline.scene.add(this.pipeline.camera);
 
     this.hud.setLoadingProgress(95, 'Pre-compiling WebGL2 HDR & firework shaders…');
-    await this.pipeline.renderer.compileAsync(this.pipeline.scene, this.pipeline.camera);
+    // Compile against the composer's HDR buffer, not the canvas, so these are the programs used in play.
+    this.pipeline.renderer.setRenderTarget(this.pipeline.composer.inputBuffer);
+    const compiled = this.pipeline.renderer.compileAsync(this.pipeline.scene, this.pipeline.camera);
+    this.pipeline.renderer.setRenderTarget(null);
+    await compiled;
 
     this.hud.markReadyToEnter();
     this.clock.start();
